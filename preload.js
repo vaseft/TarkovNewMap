@@ -68,4 +68,7 @@ contextBridge.exposeInMainWorld('api', {
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),
   roomAnno: (msg) => ipcRenderer.invoke('room:anno', msg),
+  // 日志任务同步（v3.0）：当前快照 / 重置同步状态
+  questSyncState: () => ipcRenderer.invoke('questsync:state'),
+  questSyncReset: () => ipcRenderer.invoke('questsync:reset'),
 });

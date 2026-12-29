@@ -19,13 +19,15 @@ const mapsData = require('./src/maps-data');
 const annotations = require('./src/annotations');
 const { readJsonFile } = require('./src/json-file');
 const { LogWatcher } = require('./src/log-watcher');
+const { QuestSync } = require('./src/quest-sync');
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
 const { AutoShotRunner, createKeyPressHelper, normalizeKeyName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const roomClientModule = require('./src/room-client');
 const { RoomClient, probeServer, randomPeerId } = roomClientModule;
-const { RAIDCODE_TO_MAPKEY, MAPKEY_TO_SVG } = require('./src/constants');
-const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
+const { RAIDCODE_TO_MAPKEY, mapKeyForRaidCode, MAPKEY_TO_SVG } = require('./src/constants');
+const { parseSteamLibraryFolders, steamGameRoots, commonGameRoots, newestSessionTs, pickBestLogsDir } = require('./src/game-dirs');
+const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter, MINI_HEADER_H, clampRectToWorkArea, dragTargetRect, resizeAroundDiscCenter } = require('./src/mini-geometry');
 
 // 固定 userData 目录（保证开发环境与打包后共用同一份配置）
 // TAKOV_USER_DATA 是给"一台机器同时开两个客户端"做联机测试用的（平时不用管它）：
@@ -48,53 +50,87 @@ const DEFAULT_SCREENSHOTS_DIR = path.join(
 );
 const DEFAULT_LOGS_DIR = path.join(os.homedir(), 'Documents', 'Escape from Tarkov', 'Logs');
 
-/** 自动探测游戏安装目录（注册表 + 常见路径），返回现有的日志/截图目录 */
+/** 执行一条 reg query（stdio 全部写死，避免父进程管道断开时 EPIPE 崩主进程） */
+function regQuery(args) {
+  try {
+    return execSync(`reg query ${args}`, {
+      encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch { return ''; }
+}
+
+/**
+ * 自动探测游戏安装目录（注册表 + Steam 库 + 常见路径），返回现有的日志/截图目录。
+ *
+ * 1.4.0.0 起游戏把日志从 `文档\Escape from Tarkov\Logs` 挪到了 **安装目录\build\Logs**；
+ * 而原来只查了注册表卸载项和 C 盘几个写死路径 —— Steam 装在别的盘（E:\SteamLibrary\...）
+ * 就完全找不到。现在：
+ *   - 注册表卸载项（HKLM/HKCU，含 WOW6432Node）
+ *   - Steam：HKCU\Software\Valve\Steam 的 SteamPath + 每个库的 libraryfolders.vdf
+ *   - 各盘符常见位置（SteamLibrary / Battlestate Games / Games / EFT）
+ * 日志目录按"哪个目录里最新会话更新"来挑 —— 旧文档目录还在时也不会被它抢走。
+ */
 function detectGameDirs() {
-  const logsCandidates = [];
-  const shotCandidates = [DEFAULT_SCREENSHOTS_DIR];
+  const roots = [];
+  const addRoot = (r) => {
+    if (!r) return;
+    const clean = String(r).replace(/^"|"$/g, '').replace(/[\\/]+$/, '');
+    if (clean && !roots.some((x) => x.toLowerCase() === clean.toLowerCase())) roots.push(clean);
+  };
 
   // 1) 注册表卸载信息 -> 游戏根目录
   const regKeys = [
     'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EscapeFromTarkov',
     'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EscapeFromTarkov',
+    'HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EscapeFromTarkov',
   ];
   for (const key of regKeys) {
+    const out = regQuery(`"${key}" /v UninstallString`);
+    const m = out.match(/UninstallString\s+REG_SZ\s+(.+)/);
+    if (m) addRoot(m[1].trim().replace(/[\\/]Uninstall\.exe$/i, ''));
+  }
+
+  // 2) Steam：安装路径 + 库文件夹清单（libraryfolders.vdf）
+  const steamLibs = [];
+  const steamReg = regQuery('"HKCU\\Software\\Valve\\Steam" /v SteamPath');
+  const sm = steamReg.match(/SteamPath\s+REG_SZ\s+(.+)/);
+  if (sm) {
+    const steamPath = sm[1].trim().replace(/\//g, '\\');
+    addRoot(path.join(steamPath, 'steamapps', 'common', 'Escape from Tarkov'));
     try {
-      // stdio 必须写死：execSync 默认把子进程的 stderr **继承给父进程**，
-      // 而父进程的 stderr 可能是管道（验收脚本 spawn、无控制台启动器、CI、某些终端）。
-      // 管道一断，reg 那边写 stderr 就是 EPIPE —— 未捕获异常会让主进程在启动阶段弹框退出，
-      // 症状是"窗口一闪就没了"，极难查（v2.2.0 及以前就潜伏着这个问题）。
-      const out = execSync(`reg query "${key}" /v UninstallString`, {
-        encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      const m = out.match(/UninstallString\s+REG_SZ\s+(.+)/);
-      if (m) {
-        const raw = m[1].trim().replace(/^"|"$/g, '');
-        const root = raw.replace(/[\\/]Uninstall\.exe$/i, '');
-        if (root) {
-          logsCandidates.push(path.join(root, 'build', 'Logs'), path.join(root, 'Logs'));
-          shotCandidates.push(path.join(root, 'build', 'Screenshots'), path.join(root, 'Screenshots'));
-        }
+      const vdf = fs.readFileSync(path.join(steamPath, 'steamapps', 'libraryfolders.vdf'), 'utf-8');
+      for (const lib of parseSteamLibraryFolders(vdf)) {
+        steamLibs.push(lib);
+        for (const r of steamGameRoots([lib])) addRoot(r);
       }
     } catch {}
   }
-  // 2) Steam / 常见安装位置
-  const roots = [
-    'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Escape from Tarkov',
-    'C:\\Program Files\\Steam\\steamapps\\common\\Escape from Tarkov',
-    'C:\\Battlestate Games\\EFT',
-    'C:\\Games\\Escape from Tarkov',
-  ];
-  for (const r of roots) logsCandidates.push(path.join(r, 'build', 'Logs'), path.join(r, 'Logs'));
+
+  // 3) 各盘符常见安装位置（Steam 库 / B 社启动器 / Games 目录）
+  const drives = ['C', 'D', 'E', 'F', 'G', 'H'];
+  for (const r of commonGameRoots(drives)) addRoot(r);
+
+  // 4) 每个根目录拼出日志/截图候选（1.4+ 是 build\Logs，老版本直接 Logs）
+  const logsCandidates = [];
+  for (const root of roots) {
+    logsCandidates.push(path.join(root, 'build', 'Logs'), path.join(root, 'Logs'));
+  }
   logsCandidates.push(DEFAULT_LOGS_DIR);
 
-  const firstExisting = (list) => list.find((p) => {
-    try { return fs.existsSync(p); } catch { return false; }
-  }) || null;
+  const shotCandidates = [DEFAULT_SCREENSHOTS_DIR];
+  for (const root of roots) shotCandidates.push(path.join(root, 'build', 'Screenshots'), path.join(root, 'Screenshots'));
+
+  const pickLogs = pickBestLogsDir(logsCandidates, {
+    exists: (p) => { try { return fs.existsSync(p); } catch { return false; } },
+    newestTs: (p) => newestSessionTs(p),
+  });
+  const shot = shotCandidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || null;
 
   return {
-    logsPath: firstExisting(logsCandidates) || DEFAULT_LOGS_DIR,
-    screenshotsPath: firstExisting(shotCandidates) || DEFAULT_SCREENSHOTS_DIR,
+    logsPath: pickLogs.dir || DEFAULT_LOGS_DIR,
+    logsSessionTs: pickLogs.sessionTs,
+    screenshotsPath: shot || DEFAULT_SCREENSHOTS_DIR,
+    roots,
   };
 }
 
@@ -114,6 +150,7 @@ function loadSettings() {
     miniClickThrough: false,     // 点击穿透：看得到、点不着（悬停右下"解锁"小块可恢复）
     miniFollowMainZoom: false, // 小地图缩放依据: false=小地图自身, true=跟随互动地图缩放
     miniAnnos: 'all',          // 雷达上显示标注：off=不显示 | mine=只显示我的 | all=我的+队友的
+    miniKillHeader: true,      // 小地图上方显示「本图杀人任务」标题条（v3.0）
     // 定时自动截图（默认关）：按配置的间隔替你按一次游戏截图键，
     // 让游戏写出带坐标的截图 -> 定位/轨迹持续刷新。按键可配置（游戏内改过截图键就填那个）
     autoShot: {
@@ -209,11 +246,23 @@ function loadSettings() {
   // 统一成图例的橘色半透明样式（默认 0.25）。只搬"恰好还是老默认"的存档，
   // 用户自己调过的数值（0.20/0.30…）不动。
   if (merged.quests && Number(merged.quests.opacity) === 0.18) merged.quests.opacity = 0.25;
-  // 配置中的目录无效时，自动探测游戏目录兜底
+  // 配置中的目录无效时，自动探测游戏目录兜底。
+  // 1.4.0.0 起日志从 `文档\Escape from Tarkov\Logs` 搬到了 `游戏目录\build\Logs`：
+  // 旧默认目录如果还存在（里面是旧会话），只在"探测到的目录里有更新的会话"时才自动迁移，
+  // 用户自己手动改过的路径不碰。
   const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
-  if (!exists(merged.logsPath) || !exists(merged.screenshotsPath)) {
+  {
     const det = detectGameDirs();
-    if (!exists(merged.logsPath) && exists(det.logsPath)) merged.logsPath = det.logsPath;
+    const norm = (p) => path.resolve(String(p || '')).toLowerCase();
+    if (!exists(merged.logsPath)) {
+      if (exists(det.logsPath)) merged.logsPath = det.logsPath;
+    } else if (norm(merged.logsPath) === norm(DEFAULT_LOGS_DIR) && exists(det.logsPath) && norm(det.logsPath) !== norm(merged.logsPath)) {
+      const curTs = newestSessionTs(merged.logsPath);
+      if (det.logsSessionTs > curTs) {
+        appLog(`[dirs] 日志目录自动迁移: ${merged.logsPath} -> ${det.logsPath}（检测到更新的日志会话）`);
+        merged.logsPath = det.logsPath;
+      }
+    }
     if (!exists(merged.screenshotsPath) && exists(det.screenshotsPath)) merged.screenshotsPath = det.screenshotsPath;
   }
   return merged;
@@ -246,6 +295,7 @@ const state = {
   raidAlert: null,    // 最近一次战局提示音 {kind, at, remain}（渲染层按 at 变化响一次）
   gameMode: 'regular', // 实际生效的模式：'regular'(PVP) | 'pve'；来源见 detectGameMode()
   gameModeSource: null, // 'logs' = 日志判定 | 'config' = 手动锁定 | null = 默认
+  questSync: null,     // 日志任务同步快照（src/quest-sync.js）：{ quests:{id:{status,...}}, updatedAt, ... }
 };
 
 let lastStateWrite = 0;
@@ -473,7 +523,7 @@ function applyLogEvent(ev) {
   }
 
   if (raidCode) {
-    const key = RAIDCODE_TO_MAPKEY[raidCode];
+    const key = mapKeyForRaidCode(raidCode);
     const detail = key && mapsData.getByKey(key);
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
@@ -527,6 +577,16 @@ let miniHidden = false; // 小地图当前是否处于"隐藏"意图（hide() �
 // 拖动、看门狗自愈、钳制工作区都用同一个值，不会再出现"两处尺寸对不上"。
 function miniSize() {
   return clampMiniSize(settings && settings.miniSize);
+}
+
+// 小地图上方「本图杀人任务」标题条高度（DIP）：0 = 关闭（旧版正方形窗口）
+function miniHeaderH() {
+  return settings && settings.miniKillHeader === false ? 0 : MINI_HEADER_H;
+}
+
+// 小地图窗口总高度 = 圆盘边长 + 标题条高度
+function miniWinHeight() {
+  return miniSize() + miniHeaderH();
 }
 
 // ---------------------------------------------------------------------------
@@ -621,8 +681,10 @@ function startMiniUnlockWatch() {
     try {
       const b = miniWin.getBounds();
       const c = screen.getCursorScreenPoint();
-      const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
-      const rDisc = b.width / 2 + 4; // 圆盘半径（窗口是正方形，圆盘铺满）
+      // 窗口 = 顶部标题条 + 下方圆盘：圆盘中心不是窗口中心
+      const headerH = Math.max(0, b.height - b.width);
+      const cx = b.x + b.width / 2, cy = b.y + headerH + b.width / 2;
+      const rDisc = b.width / 2 + 4; // 圆盘半径（圆盘铺满窗口宽度）
       const dx = c.x - cx, dy = c.y - cy;
       const onDisc = dx * dx + dy * dy <= rDisc * rDisc;
       const r = miniUnlockRect || { x: b.width - 60, y: b.height - 30, w: 52, h: 24 }; // 兜底：右下角
@@ -701,11 +763,12 @@ function startMiniWatchdog() {
       if (!miniAlive()) { miniLog('watchdog: window missing -> recreate'); createMiniWindow('watchdog'); return; }
       if (miniWin.webContents.isCrashed()) { miniLog('watchdog: crashed -> reload'); miniWin.webContents.reload(); return; }
       if (!miniWin.isVisible()) { miniLog('watchdog: hidden -> show'); miniHidden = false; miniWin.show(); return; }
-      // 尺寸自愈：拖动/系统 DPI 取整可能让窗口越变越大，这里纠正回正方形
+      // 尺寸自愈：拖动/系统 DPI 取整可能让窗口越变越大，这里纠正回 宽=size、高=size+标题条
       const wb = miniWin.getBounds();
       const size = miniSize();
-      if (wb.width !== size || wb.height !== size) {
-        miniLog(`watchdog: size ${wb.width}x${wb.height} -> ${size}`);
+      const height = miniWinHeight();
+      if (wb.width !== size || wb.height !== height) {
+        miniLog(`watchdog: size ${wb.width}x${wb.height} -> ${size}x${height}`);
         placeMini(wb.x, wb.y);
         broadcastMiniStatus();
       }
@@ -864,9 +927,10 @@ function miniWorkArea(point) {
 function placeMini(x, y) {
   if (!miniAlive()) return;
   const size = miniSize();
+  const height = miniWinHeight();
   const b = miniWin.getBounds();
-  if (b.width === size && b.height === size && b.x === x && b.y === y) return;
-  miniWin.setBounds({ x, y, width: size, height: size }, false);
+  if (b.width === size && b.height === height && b.x === x && b.y === y) return;
+  miniWin.setBounds({ x, y, width: size, height }, false);
 }
 
 /**
@@ -881,10 +945,14 @@ function placeMini(x, y) {
 function applyMiniSize() {
   if (!miniAlive()) return false;
   const size = miniSize();
+  const headerH = miniHeaderH();
   const b = miniWin.getBounds();
-  if (b.width === size && b.height === size) return false;
+  if (b.width === size && b.height === size + headerH) return false;
   const area = miniWorkArea({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-  const pos = resizeAroundCenter(b, size, area);
+  // 以圆盘中心为基准缩放（窗口上下多了标题条，不能按窗口中心算）
+  const pos = headerH > 0 || b.height !== b.width
+    ? resizeAroundDiscCenter(b, size, headerH, area)
+    : resizeAroundCenter(b, size, area);
   let wasResizable = true;
   try {
     wasResizable = typeof miniWin.isResizable === 'function' ? miniWin.isResizable() : true;
@@ -912,8 +980,9 @@ function stopMiniDrag(reason = 'release') {
       saveSettings();
       // 松手时把尺寸也钉回来（防御：历史版本累积放大过的窗口会立刻恢复正常）
       const size = miniSize();
-      if (b.width !== size || b.height !== size) {
-        miniLog(`drag end: size ${b.width}x${b.height} -> ${size}`);
+      const height = miniWinHeight();
+      if (b.width !== size || b.height !== height) {
+        miniLog(`drag end: size ${b.width}x${b.height} -> ${size}x${height}`);
         placeMini(b.x, b.y);
       }
       miniWin.webContents.invalidate();
@@ -942,7 +1011,7 @@ function startMiniDrag() {
       if (!miniWin.isVisible()) return stopMiniDrag('hidden');
       try {
         const c = screen.getCursorScreenPoint();
-        const next = dragTarget(c, offset, miniSize(), miniWorkArea(c));
+        const next = dragTargetRect(c, offset, miniSize(), miniWinHeight(), miniWorkArea(c));
         placeMini(next.x, next.y);
       } catch (e) { stopMiniDrag('error: ' + e.message); }
     }, 12),
@@ -1073,11 +1142,20 @@ function createMiniWindow(reason = 'startup') {
     return miniWin;
   }
   const size = miniSize();
+  const headerH = miniHeaderH();
+  const height = size + headerH;
   const saved = settings.miniPos && Number.isFinite(settings.miniPos.x) && Number.isFinite(settings.miniPos.y)
     ? settings.miniPos : null;
-  const pos = saved ? clampToWorkArea(saved.x, saved.y, size, miniWorkArea(saved)) : defaultPos(size, miniWorkArea(null));
+  // 保存的位置是"窗口左上角"：标题条出现前它是圆盘左上角，现在窗口往上多出 headerH，
+  // 所以按保存位置把圆盘放回原处（y 减去 headerH），老用户的小地图不会突然往下跳一截。
+  const pos = saved
+    ? clampRectToWorkArea(saved.x, saved.y - headerH, size, height, miniWorkArea(saved))
+    : (() => {
+      const dp = defaultPos(size, miniWorkArea(null));
+      return clampRectToWorkArea(dp.x, dp.y, size, height, miniWorkArea(null));
+    })();
   miniWin = new BrowserWindow({
-    width: size, height: size,
+    width: size, height,
     x: pos.x, y: pos.y,
     frame: false, transparent: true, resizable: false, movable: true,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
@@ -1220,6 +1298,8 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniVisible')) applyMiniVisible();
     // 雷达窗口大小：设置页滑块一拖就落到窗口上（圆盘变大/变小立刻可见）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniSize')) applyMiniSize();
+    // 「小地图上方显示本图杀人任务」开关：标题条出现/收起 -> 窗口高度跟着变（以圆盘中心为基准）
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniKillHeader')) applyMiniSize();
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
     if (roomChanged) syncRoom();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
@@ -1260,6 +1340,15 @@ function setupIpc() {
     return false;
   });
   ipcMain.handle('map:list', () => mapsData.listMaps());
+  // 日志任务同步：读当前快照 / 清空同步状态（重新回补下个启动周期）
+  ipcMain.handle('questsync:state', () => (questSync ? questSync.snapshot() : null));
+  ipcMain.handle('questsync:reset', () => {
+    if (questSync) {
+      questSync.reset();
+      appLog('[quest-sync] 用户手动重置了同步状态');
+    }
+    return questSync ? questSync.snapshot() : null;
+  });
   ipcMain.handle('map:select', (_e, { key, id }) => {
     const detail = key ? mapsData.getByKey(key) : mapsData.getById(id);
     if (detail) {
@@ -1432,6 +1521,7 @@ function setupIpc() {
 // ---------------------------------------------------------------------------
 let logWatcher = null;
 let shotWatcher = null;
+let questSync = null;
 
 function syncWatchers() {
   // 日志目录可能刚换过：模式判定依赖它，换完立刻重判一次
@@ -1444,6 +1534,8 @@ function syncWatchers() {
   // 反过来，重启还会重放回补窗口里的历史进图行，把地图抢回去（曾形成 700ms 死循环）。
   if (logWatcher && logWatcher.root !== settings.logsPath) logWatcher.setRoot(settings.logsPath);
   if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) shotWatcher.setDir(settings.screenshotsPath);
+  // 日志任务同步：日志目录换了要重新回补（状态文件里按文件记了偏移，已读过的不会重读）
+  if (questSync && questSync.root !== settings.logsPath) questSync.setRoot(settings.logsPath);
 }
 
 function startWatchers() {
@@ -1469,6 +1561,14 @@ function startWatchers() {
   });
   logWatcher.start();
   shotWatcher.start();
+  // 日志任务同步（v3.0）：解析 output_*.log 里的交易商消息通知，维护"接取 / 完成 / 失败"状态
+  questSync = new QuestSync({
+    root: settings.logsPath,
+    stateFile: path.join(app.getPath('userData'), 'quest-sync.json'),
+    onUpdate: (snap) => broadcast({ questSync: snap }),
+    log: (m) => appLog(m),
+  });
+  questSync.start();
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
 }
 
@@ -2195,5 +2295,6 @@ app.on('before-quit', () => {
   stopAutoShot();
   if (logWatcher) logWatcher.stop();
   if (shotWatcher) shotWatcher.stop();
+  if (questSync) questSync.stop();
   if (room) room.destroy();
 });

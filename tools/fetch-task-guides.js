@@ -84,6 +84,30 @@ function divByClass(html, cls) {
   return innerOfDiv(html, i);
 }
 
+/**
+ * 按 class 找**所有** div 的 innerHTML（1.4 起 Wiki 把攻略拆成每个目标一张 task-og-card，
+ * 每张卡里各有一个 rich-guide-content，只取第一个会漏掉后面目标的攻略截图）。
+ * 命中的块会跳过它的整段 innerHTML，避免把嵌套在里面的同名块重复收集。
+ */
+function divsByClass(html, cls) {
+  const re = new RegExp('<div[^>]*class="(?:[^"]*\\s)?' + cls.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&') + '(?:[\\s"]|$)');
+  const out = [];
+  let pos = 0;
+  while (pos < html.length) {
+    const rest = html.slice(pos);
+    const m = rest.match(re);
+    if (!m) break;
+    const start = pos + m.index;
+    const inner = innerOfDiv(html, start);
+    if (inner == null) break;
+    out.push(inner);
+    // 跳到这个 div 结束之后（innerOfDiv 返回的是开标签后到闭合标签前的长度）
+    const openEnd = html.indexOf('>', start) + 1;
+    pos = openEnd + inner.length + 6; // "</div>" 至少 6 个字符
+  }
+  return out;
+}
+
 const SHOT_RE = /\/uploads\/infoImg\/([A-Za-z0-9_.-]+)/;
 const ILLUS_RE = /\/uploads\/task\/([A-Za-z0-9_.-]+)/;
 const BASE_ITEM_RE = /\/uploads\/base\/([0-9a-f]{24})-base-image\.webp/;
@@ -147,11 +171,19 @@ async function fetchText(url, tries = 3) {
   throw new Error(`${url}: ${lastErr && lastErr.message}`);
 }
 
+/** 本地缓存（fetch-wiki-quests.js 抓过的页面直接复用，避免重复请求 Wiki） */
+const CACHE_DIR = path.join(REPO, 'build', 'wiki-quests-cache');
+function cachedHtml(rel) {
+  const f = path.join(CACHE_DIR, rel);
+  try { if (fs.existsSync(f) && fs.statSync(f).size > 0) return fs.readFileSync(f, 'utf-8'); } catch {}
+  return null;
+}
+
 /** 任务列表分页 -> 全站任务 id（wiki 每页 20 条，直到某页没有新 id） */
 async function wikiTaskIds() {
   const ids = new Set();
   for (let page = 1; page <= 60; page++) {
-    const html = await fetchText(`${BASE}/task?page=${page}`);
+    const html = cachedHtml(path.join('task-list', `page-${page}.html`)) || await fetchText(`${BASE}/task?page=${page}`);
     const found = [...html.matchAll(/href="\/task\/([0-9a-f]{24})"/g)].map((m) => m[1]);
     const fresh = found.filter((id) => !ids.has(id));
     for (const id of found) ids.add(id);
@@ -231,8 +263,10 @@ function parseTask(html, id) {
   const illus = (html.match(ILLUS_RE) || [])[1] || null;
   for (const m of html.matchAll(/\/uploads\/infoImg\/([A-Za-z0-9_.-]+)/g)) shots.add(m[1].replace(/\.[a-z]+$/i, ''));
 
-  const guideBlock = divByClass(html, 'rich-guide-content');
-  const guideHtml = guideBlock ? sanitize(guideBlock, shots) : null;
+  // 攻略正文：可能有多个 rich-guide-content（每个目标一张卡），全部收集再拼起来
+  const guideBlocks = divsByClass(html, 'rich-guide-content');
+  const guideParts = guideBlocks.map((b) => sanitize(b, shots)).filter(Boolean);
+  const guideHtml = guideParts.length ? guideParts.join('\n') : null;
 
   return {
     id,
@@ -279,7 +313,7 @@ function parseTask(html, id) {
     while (cursor < ids.length) {
       const id = ids[cursor++];
       try {
-        const html = await fetchText(`${BASE}/task/${id}`);
+        const html = cachedHtml(path.join('tasks', `${id}.html`)) || await fetchText(`${BASE}/task/${id}`);
         const g = parseTask(html, id);
         guides[id] = g;
         if (g.illustration) assetUrls.set(`/uploads/task/${g.illustration}`, g.illustration);

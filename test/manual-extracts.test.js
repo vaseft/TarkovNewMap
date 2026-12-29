@@ -3,13 +3,13 @@
 /**
  * 人工补录点位（data/manual-extracts.json）回归测试。
  *
- * 背景：上游地图数据（kaedeori 站台 / tarkov.dev）本身有缺漏——灯塔少了
- * 「通往军事基地的路（载具撤离点）」等 5 条游戏内真实存在的撤离点。
- * 补录写在 overlay 文件里，由 src/maps-data.js 在加载时合并。
+ * 背景：上游地图数据（kaedeori 站台）以前有缺漏——灯塔少了
+ * 「通往军事基地的载具撤离点」等 5 条游戏内真实存在的撤离点，当时补在 overlay 文件里。
+ * 1.4.0.0 数据（kaedeori 4.13.23）已把这 5 条补齐，overlay 清空；合并机制保留给将来缺的点位。
  *
  * 这个测试盯三件事：
  *  1. overlay 文件结构合法（id 唯一、坐标/轮廓齐全、来源标注齐全）
- *  2. 合并真的生效（灯塔撤离点从 8 条变成 13 条，载具撤离点在列）
+ *  2. 刷新后的上游数据里灯塔撤离点齐全（13 条，载具撤离点在列），合并不产生重复
  *  3. 合并是幂等的（重复 load 不会越加越多），且上游将来补齐后不会重复
  */
 const test = require('node:test');
@@ -63,32 +63,34 @@ test('overlay 文件存在且结构合法', () => {
       }
     }
   }
-  assert.ok(entries >= 5, `补录条目应该 >=5，实际 ${entries}`);
+  assert.ok(entries >= 0, `补录条目数非法: ${entries}`);
 });
 
-test('加载后灯塔撤离点包含载具撤离点（上游缺失的点位被合并进来）', () => {
+test('刷新后的灯塔撤离点包含载具撤离点，加载合并不产生重复', () => {
   const md = freshData();
   const raw = JSON.parse(fs.readFileSync(DUMP, 'utf8')).maps.find((m) => m.id === LIGHTHOUSE).detail;
   const before = raw.extracts.length;
+  assert.ok(before >= 13, `1.4 上游灯塔撤离点应有 13 条，实际 ${before}`);
 
   md.load(DUMP, { dataRoot: path.join(REPO, 'data') });
   const lh = md.getById(LIGHTHOUSE);
-  assert.strictEqual(lh.extracts.length, before + 5, `合并后应为 ${before + 5} 条`);
-  assert.strictEqual(lh.transits.length, 3, '转移点不该被动到');
+  assert.strictEqual(lh.extracts.length, before + (md.manualStats().applied || 0), '合并后条数 = 上游原有 + 真正补录的');
+  assert.strictEqual(lh.transits.length, raw.transits.length, '转移点不该被动到');
 
   const vex = lh.extracts.find((e) => /载具撤离点/.test(e.name));
   assert.ok(vex, '灯塔应该有载具撤离点');
   assert.strictEqual(vex.faction, 'pmc');
-  // 换算出来的位置应该落在「通往储备站」转移点附近（那条路就是通往军事基地的路）
+  // 位置应该落在「通往储备站」转移点附近（那条路就是通往军事基地的路）
   const toReserve = lh.transits.find((t) => /储备站/.test(t.description));
   const d = Math.hypot(vex.position.x - toReserve.position.x, vex.position.z - toReserve.position.z);
   assert.ok(d < 120, `载具撤离点应靠近通往储备站的路口，实际相距 ${d.toFixed(1)}m`);
 
-  // 每个 faction 都该有新增
+  const names = lh.extracts.map((e) => `${e.faction}|${e.name}`);
+  assert.strictEqual(new Set(names).size, names.length, '同一阵营内撤离点名称不应重复出现');
+  // 每个 faction 都该有
   const by = {};
   for (const e of lh.extracts) by[e.faction] = (by[e.faction] || 0) + 1;
-  assert.deepStrictEqual(by, { shared: 2, scav: 5, pmc: 6 }, `faction 分布应为 {shared:2, scav:5, pmc:6}，实际 ${JSON.stringify(by)}`);
-  assert.ok(md.manualStats().applied >= 5);
+  assert.ok(by.pmc >= 6 && by.scav >= 5 && by.shared >= 2, `faction 分布异常: ${JSON.stringify(by)}`);
 });
 
 test('合并幂等：重复 load 不会重复累积', () => {
@@ -106,19 +108,31 @@ test('上游补齐后自动跳过（同 id 不再重复插入）', () => {
   try {
     const dump = JSON.parse(fs.readFileSync(DUMP, 'utf8'));
     const lh = dump.maps.find((m) => m.id === LIGHTHOUSE).detail;
-    const ov = JSON.parse(fs.readFileSync(OVERLAY, 'utf8'));
-    // 模拟"上游自己补上了这条"：直接把补录项塞进 dump
-    const injected = ov.maps[LIGHTHOUSE].extracts[0];
+    // 造一份补录：一条上游已有的（同 id）、一条上游没有的
+    const injected = {
+      id: 'manual-test-already-upstream',
+      name: '测试撤离点（上游已有）',
+      faction: 'pmc',
+      position: { x: 0, y: 0, z: 0 },
+      outline: [{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: 1, z: 1 }, { x: 0, z: 1 }],
+      top: 1, bottom: -1,
+      sourceName: 'test', sourceUrl: 'https://example.com',
+    };
     lh.extracts.push(JSON.parse(JSON.stringify(injected)));
+    const fresh = { ...injected, id: 'manual-test-new', name: '测试撤离点（上游没有）' };
+    fs.writeFileSync(path.join(tmp, 'manual-extracts.json'), JSON.stringify({
+      _note: 'test overlay', maps: { [LIGHTHOUSE]: { extracts: [injected, fresh] } },
+    }));
     const dumpPath = path.join(tmp, 'maps-dump.json');
     fs.writeFileSync(dumpPath, JSON.stringify(dump));
-    fs.copyFileSync(OVERLAY, path.join(tmp, 'manual-extracts.json'));
 
     md.load(dumpPath, { dataRoot: tmp });
     const ids = md.getById(LIGHTHOUSE).extracts.map((e) => e.id);
     const dup = ids.filter((id) => id === injected.id).length;
     assert.strictEqual(dup, 1, '同 id 只应出现一次');
-    assert.ok(md.manualStats().skipped >= 1, '应记录跳过的条数');
+    assert.ok(ids.includes('manual-test-new'), '上游没有的补录项应被合并');
+    assert.strictEqual(md.manualStats().skipped, 1, '应记录跳过的条数');
+    assert.strictEqual(md.manualStats().applied, 1, '应只合并真正缺的那条');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -129,9 +143,10 @@ test('overlay 文件缺失时不影响加载', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'takov-overlay-none-'));
   try {
     fs.copyFileSync(DUMP, path.join(tmp, 'maps-dump.json'));
+    const rawCount = JSON.parse(fs.readFileSync(DUMP, 'utf8')).maps.find((m) => m.id === LIGHTHOUSE).detail.extracts.length;
     md.load(path.join(tmp, 'maps-dump.json'), { dataRoot: tmp });
     assert.strictEqual(md.manualStats().applied, 0);
-    assert.strictEqual(md.getById(LIGHTHOUSE).extracts.length, 8, '没有 overlay 就是上游原始 8 条');
+    assert.strictEqual(md.getById(LIGHTHOUSE).extracts.length, rawCount, '没有 overlay 就是上游原始条数');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

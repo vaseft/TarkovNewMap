@@ -1,7 +1,7 @@
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation } from './common/map-view.js';
-import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, stageBucket, locationsByMap, otherMapsWithLocation, questBringList, formatBringKeys, questsFingerprint, peerQuestIndex } from './common/quest-filter.js';
+import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, stageBucket, locationsByMap, otherMapsWithLocation, questBringList, formatBringKeys, questsFingerprint, peerQuestIndex, taskHasMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, peerColor, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf } from './common/settings-live.js';
 
@@ -26,6 +26,8 @@ const state = {
   roomHintTimer: null,  // 上面那句的到期定时器（到点自动回到"当前状态"该说的话）
   peersSig: null,      // 房间成员的图例指纹（变了才重建图例）
   roomQuestsSig: null, // 队友勾选任务的指纹（变了才重算任务图层）
+  questSync: null,     // 日志任务同步快照（主进程广播，见 src/quest-sync.js）
+  questSyncSig: null,  // 同步状态的指纹（变了才刷新任务列表/图层）
   lastMapId: null,
   lastPosFile: null,
   lastAlertAt: null,   // 上一次战局提示音的时间戳（避免同一条状态重复响）
@@ -404,6 +406,7 @@ function openSettings() {
   $('#set-mini-auto-floor').checked = c.miniAutoFloor !== false;
   $('#set-mini-click-through').checked = !!c.miniClickThrough;
   $('#set-mini-follow').checked = !!c.miniFollowMainZoom;
+  $('#set-mini-kill-header').checked = c.miniKillHeader !== false;
   $('#set-mini-annos').value = ['off', 'mine', 'all'].includes(c.miniAnnos) ? c.miniAnnos : 'all';
   // 自动截图（定时刷新定位）
   const as = c.autoShot || {};
@@ -831,9 +834,41 @@ async function applyMainState(s) {
     }
   }
 
+  // 5b) 日志任务同步（v3.0）：接取 / 完成 / 失败状态变了 -> 任务列表与地图图层跟着刷新
+  //     （完成/失败的任务会从地图与"本图"里去掉；新接取的自动画上去）
+  if (s.questSync !== undefined) applyQuestSyncState(s.questSync);
+
   // 6) 地图变了 -> 任务侧边栏跟着切到"本图"（勾选状态与跨图保留无关，不动）
   const mapId = state.detail ? state.detail.id : null;
   if (mapId !== quest.lastMapId) refreshQuests({ autoOpen: true });
+}
+
+/**
+ * 把主进程广播的日志同步快照变成三份集合：
+ *   logActive = 进行中（自动画到地图上）
+ *   logDone   = 已完成（从地图上移除）
+ *   logFailed = 失败（从地图上移除）
+ * 状态没变就什么都不做（状态推送很频繁，靠指纹挡住重复刷新）。
+ */
+function applyQuestSyncState(snap) {
+  state.questSync = snap || null;
+  const qs = (snap && snap.quests) || {};
+  const active = new Set();
+  const done = new Set();
+  const failed = new Set();
+  for (const [id, v] of Object.entries(qs)) {
+    if (!v) continue;
+    if (v.status === 'active') active.add(id);
+    else if (v.status === 'done') done.add(id);
+    else if (v.status === 'failed') failed.add(id);
+  }
+  const sig = `${[...active].sort().join(',')}|${[...done].sort().join(',')}|${[...failed].sort().join(',')}`;
+  if (sig === state.questSyncSig) return;
+  state.questSyncSig = sig;
+  quest.logActive = active;
+  quest.logDone = done;
+  quest.logFailed = failed;
+  if (quest.dump) refreshQuests();
 }
 
 function onPlayerSettled(pos, heading) {
@@ -1421,6 +1456,9 @@ const quest = {
   checked: new Set(),
   ui: { ...QUEST_UI_DEFAULT },
   peerIdx: { ids: new Set(), byTask: new Map(), byPeer: new Map() }, // 队友勾选的任务（房间共享）
+  logActive: new Set(),  // 日志同步：进行中
+  logDone: new Set(),    // 日志同步：已完成（从地图上移除）
+  logFailed: new Set(),  // 日志同步：失败（从地图上移除）
   expanded: new Set(),
   collapsedTraders: new Set(),
   collapsedStages: new Set(),
@@ -1435,6 +1473,27 @@ const quest = {
   searchTimer: null,
 };
 window.__quest = quest; // 可视化自检用（tools/verify-quests.js）
+
+/** 日志同步状态：'active'（进行中）| 'done'（已完成）| 'failed'（失败）| null（日志里没提到） */
+function questSyncStatus(taskId) {
+  if (quest.logDone.has(taskId)) return 'done';
+  if (quest.logFailed.has(taskId)) return 'failed';
+  if (quest.logActive.has(taskId)) return 'active';
+  return null;
+}
+
+/** 日志说已完成 / 失败的任务：从地图上移除（哪怕之前手动勾过） */
+function questSyncBlocked(taskId) {
+  return quest.logDone.has(taskId) || quest.logFailed.has(taskId);
+}
+
+/** 现在应该画在地图上的任务 id：日志同步"进行中" ∪ 手动勾选，去掉已完成/失败的 */
+function effectiveQuestIds() {
+  const s = new Set();
+  for (const id of quest.checked) if (!questSyncBlocked(id)) s.add(id);
+  for (const id of quest.logActive) if (!questSyncBlocked(id)) s.add(id);
+  return s;
+}
 
 /** 展开/收起任务侧边栏（面板、顶栏按钮、信息卡片让位 三处状态保持一致） */
 function setQuestPanelOpen(open) {
@@ -1506,6 +1565,18 @@ function initQuests() {
     refreshQuests();
     saveQuestCfg();
   });
+  // 日志同步重置：清空已同步的任务状态，下次启动（或马上）从日志重新回补
+  const syncResetBtn = $('#quest-sync-reset');
+  if (syncResetBtn) {
+    syncResetBtn.addEventListener('click', async () => {
+      if (!confirm('重置日志任务同步？（清空已同步的进行中/已完成状态，重新扫描游戏日志回补）')) return;
+      try {
+        const snap = await api.questSyncReset();
+        applyQuestSyncState(snap || { quests: {} });
+        refreshQuests();
+      } catch (e) { console.warn('重置日志同步失败', e); }
+    });
+  }
 
   // 快捷键：Ctrl+F 聚焦搜索框（别和游戏冲突，只在窗口已聚焦时生效）
   window.addEventListener('keydown', (e) => {
@@ -1742,11 +1813,15 @@ function syncQuestLayer() {
     if (!ownersOf.has(taskId)) ownersOf.set(taskId, new Set());
     ownersOf.get(taskId).add(owner);
   };
-  for (const id of quest.checked) addOwner(id, '');
+  // 我这边 = 手动勾选 ∪ 日志同步"进行中"；日志说已完成 / 失败的直接去掉（任务完成的从地图上去掉）
+  for (const id of effectiveQuestIds()) addOwner(id, '');
   const peerQuests = (state.room && state.room.quests) || {};
   for (const [pid, ids] of Object.entries(peerQuests)) {
     if (!Array.isArray(ids)) continue;
-    for (const id of ids) addOwner(id, pid);
+    for (const id of ids) {
+      if (questSyncBlocked(id)) continue;
+      addOwner(id, pid);
+    }
   }
 
   const items = [];
@@ -1813,6 +1888,8 @@ function refreshQuests({ autoOpen = false } = {}) {
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
   const peerIdx = peerQuestIndex(state.room && state.room.quests);
   quest.peerIdx = peerIdx;
+  // 「已勾选」筛选口径 = 我这边在做的（手动勾选 ∪ 日志同步进行中，去掉已完成/失败的）
+  const effective = effectiveQuestIds();
   const filtered = filterTasks(tasks, quest.tradersById, {
     query: quest.ui.query,
     traderId: quest.ui.trader,
@@ -1820,7 +1897,7 @@ function refreshQuests({ autoOpen = false } = {}) {
     mapOnly: quest.ui.mapOnly !== false,
     locationOnly: quest.ui.locationOnly !== false,
     checkedOnly: Boolean(quest.ui.checkedOnly),
-    checked: quest.checked,
+    checked: effective,
     peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
     peerChecked: peerIdx.ids,
     showKill: Boolean(quest.ui.showKill),
@@ -1830,7 +1907,7 @@ function refreshQuests({ autoOpen = false } = {}) {
   renderLegend(); // 任务/玩家图例项的数量要跟着更新（"地图上有的图例里必有"）
 
   // 地图刚识别出来时自动展开（有任务在看才有意义；设置里能关）
-  if (autoOpen && quest.ui.autoOpen !== false && quest.ui.open === false && quest.checked.size) {
+  if (autoOpen && quest.ui.autoOpen !== false && quest.ui.open === false && effective.size) {
     setQuestPanelOpen(true);
   }
 
@@ -1871,23 +1948,31 @@ function refreshQuests({ autoOpen = false } = {}) {
 
   // 状态栏
   const mapName = state.detail ? state.detail.name : null;
-  const checkedOnMap = [...quest.checked].filter((id) => {
+  const checkedOnMap = [...effective].filter((id) => {
     const t = tasks.find((x) => x.id === id);
-    return t && mapId && (t.maps || []).includes(mapId);
+    return t && mapId && taskHasMap(t, mapId);
   }).length;
+  // 日志同步统计（只统计任务库认得的；日志里有些已被移除的老任务不在库里）
+  const taskIds = new Set(tasks.map((t) => t.id));
+  const syncActiveN = [...quest.logActive].filter((id) => taskIds.has(id)).length;
+  const syncDoneN = [...quest.logDone].filter((id) => taskIds.has(id)).length;
+  const syncFailedN = [...quest.logFailed].filter((id) => taskIds.has(id)).length;
+  const syncTxt = (syncActiveN || syncDoneN || syncFailedN)
+    ? ` · 日志同步: 进行中 ${syncActiveN} / 已完成 ${syncDoneN}${syncFailedN ? ` / 失败 ${syncFailedN}` : ''}`
+    : '';
   $('#quest-stat').textContent = mapName
-    ? `本图 ${filtered.length} 个 · 已勾选 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友勾选 ${peerIdx.ids.size}` : ''} · 画了 ${drawn}`
-    : `共 ${tasks.length} 个任务 · 已勾选 ${quest.checked.size}（等待识别地图）`;
+    ? `本图 ${filtered.length} 个 · 已勾选 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友勾选 ${peerIdx.ids.size}` : ''} · 画了 ${drawn}${syncTxt}`
+    : `共 ${tasks.length} 个任务 · 已勾选 ${quest.checked.size}（等待识别地图）${syncTxt}`;
   const badge = $('#quest-badge');
-  badge.textContent = String(quest.checked.size);
-  badge.classList.toggle('empty', quest.checked.size === 0);
+  badge.textContent = String(effective.size + [...peerIdx.ids].filter((id) => !effective.has(id) && !questSyncBlocked(id)).length);
+  badge.classList.toggle('empty', effective.size === 0 && peerIdx.ids.size === 0);
 
   // 勾了任务但地图上什么都没出现时，必须明确告诉用户"位置在别的图 / 压根没有坐标"，
   // 否则会以为任务标记功能坏了（真实反馈：勾了"铁鸟坠落"，但当时在灯塔 -> 地图上空的）。
   const hint = $('#quest-hint');
   if (hint) {
     hint.innerHTML = '';
-    const checkedTasks = [...quest.checked].map((id) => tasks.find((t) => t.id === id)).filter(Boolean);
+    const checkedTasks = [...effective].map((id) => tasks.find((t) => t.id === id)).filter(Boolean);
     const noCoord = checkedTasks.filter((t) => locationsByMap(t, { showKill: quest.ui.showKill }).length === 0).length;
     const elsewhere = new Map();
     if (mapId) {
@@ -1897,10 +1982,10 @@ function refreshQuests({ autoOpen = false } = {}) {
         }
       }
     }
-    if (mapId && quest.checked.size && drawn === 0 && (elsewhere.size || noCoord)) {
+    if (mapId && effective.size && drawn === 0 && (elsewhere.size || noCoord)) {
       const txt = document.createElement('span');
       txt.className = 'quest-hint-text';
-      txt.textContent = `勾选的 ${quest.checked.size} 个任务在这张图上没有位置`;
+      txt.textContent = `勾选的 ${effective.size} 个任务在这张图上没有位置`;
       hint.appendChild(txt);
       const top = [...elsewhere.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
       for (const [mid, n] of top) {
@@ -1986,8 +2071,10 @@ function questTraderSection(group, mapId, counter) {
 function questRow(task, mapId) {
   const row = document.createElement('div');
   const checked = quest.checked.has(task.id);
-  row.className = 'quest-row' + (checked ? ' checked' : '');
+  const sync = questSyncStatus(task.id);
+  row.className = 'quest-row' + (checked ? ' checked' : '') + (sync ? ` sync-${sync}` : '');
   row.dataset.taskId = task.id;
+  row.dataset.sync = sync || '';
 
   // 注意：这里用 div 而不是 label —— label 会让"点任务名"变成切换勾选框，
   // 而点击任务名应该是展开目标明细、点方框才是勾选。
@@ -2035,7 +2122,7 @@ function questRow(task, mapId) {
     ? ''
     : `<span class="qbadge bring" title="展开看「进图要带」：${escapeHtml([formatBringKeys(bring.keys), bring.items.map((i) => i.name).join('、')].filter(Boolean).join(' · '))}">${bring.keys.length ? '🔑' : '📦'}带${bring.keys.length + bring.items.length}</span>`;
   // 谁勾了这个任务：自己勾的给「我」角标，队友勾的按他的颜色给一个名字角标
-  const mineChecked = quest.checked.has(task.id);
+  const mineChecked = quest.checked.has(task.id) || (sync === 'active');
   const peerOwners = [...questOwnersOf(task.id)].filter(Boolean);
   const ownerBadge = (mineChecked ? '<span class="qbadge mine" title="我自己勾选的">我</span>' : '')
     + peerOwners.map((pid) => {
@@ -2043,13 +2130,27 @@ function questRow(task, mapId) {
       const col = peerColor(pid);
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 勾选的（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
     }).join('');
+  // 日志同步角标：进行中（自动画到地图上）/ 已完成（已从地图移除）/ 失败（已从地图移除）
+  const syncBadge = sync === 'active'
+    ? '<span class="qbadge sync-active" title="日志同步：任务进行中（自动画到地图上）">日志·进行中</span>'
+    : sync === 'done'
+      ? '<span class="qbadge sync-done" title="日志同步：任务已完成（已从地图上移除）">日志·已完成</span>'
+      : sync === 'failed'
+        ? '<span class="qbadge sync-failed" title="日志同步：任务失败（已从地图上移除）">日志·失败</span>'
+        : '';
+  // 已完成/失败的任务：就算手动勾着也不能画到地图上，给个说明免得以为勾选失效
+  const doneNote = (sync === 'done' || sync === 'failed')
+    ? `<span class="qbadge sync-removed" title="已完成/失败的任务已从地图上移除；取消勾选后不会再画">已从地图移除</span>`
+    : '';
   badges.innerHTML = `
     <span class="qbadge lv">Lv${task.level || 0}</span>
     <span class="qbadge stage">${st.label}${task.stage ? ` · 链${task.stage}` : ''}</span>
     ${task.kappa ? '<span class="qbadge kappa">Kappa</span>' : ''}
+    ${syncBadge}
     ${ownerBadge}
     ${bringBadge}
-    ${locBadge}`;
+    ${locBadge}
+    ${doneNote}`;
   text.append(name, sub, badges);
   // 右侧「详情」：和地图上点任务点弹出的是**同一张卡**（中文说明 / 攻略 / 截图 / 奖励 / Wiki 链接），
   // 这样不用先在地图上找到这个任务的标记也能看攻略。
@@ -2088,6 +2189,24 @@ function questDetail(task, mapId) {
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questBringList(task, questItemName);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
+  // 日志同步状态：进行中 / 已完成 / 失败（完成后已从地图移除）
+  const sync = questSyncStatus(task.id);
+  if (sync) {
+    const row = document.createElement('div');
+    row.className = 'quest-obj quest-sync-row';
+    const tag = document.createElement('span');
+    tag.className = 'quest-obj-type';
+    tag.textContent = '日志状态';
+    const txt = document.createElement('span');
+    txt.className = 'quest-obj-text';
+    txt.textContent = sync === 'active'
+      ? '进行中（已从游戏日志自动同步，自动画到地图上）'
+      : sync === 'done'
+        ? '已完成（已从地图上移除）'
+        : '失败（已从地图上移除）';
+    row.append(tag, txt);
+    wrap.appendChild(row);
+  }
   // 谁勾选的（自己 + 队友，房间共享了勾选才有队友）——展开就能看到具体是谁
   const owners = questOwnersOf(task.id);
   if (owners.size) {
@@ -2195,9 +2314,11 @@ function questBringBox(bring) {
 function questOwnersOf(taskId) {
   const owners = new Set();
   if (quest.checked.has(taskId)) owners.add('');
+  // 日志同步里正在做的任务也算"我在做"（已完成/失败的不算）
+  if (quest.logActive.has(taskId) && !questSyncBlocked(taskId)) owners.add('');
   const peerQuests = (state.room && state.room.quests) || {};
   for (const [pid, ids] of Object.entries(peerQuests)) {
-    if (Array.isArray(ids) && ids.includes(taskId)) owners.add(pid);
+    if (Array.isArray(ids) && ids.includes(taskId) && !questSyncBlocked(taskId)) owners.add(pid);
   }
   return owners;
 }

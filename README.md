@@ -1,8 +1,19 @@
-# 塔科夫实时地图 (tarkov-offline-map)
+# 塔科夫实时地图 (tarkov-offline-map) · v3.0（适配 1.4.0.0）
 
 [![Build & Release (Windows)](https://github.com/NepPure/tarkov-offline-map/actions/workflows/build.yml/badge.svg)](https://github.com/NepPure/tarkov-offline-map/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/NepPure/tarkov-offline-map)](https://github.com/NepPure/tarkov-offline-map/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+> **v3.0 更新要点（游戏 1.4.0.0，2026-12-29）**
+> - **适配新日志位置**：1.4 把日志搬到了 `游戏安装目录\build\Logs`（如 `E:\SteamLibrary\steamapps\common\Escape from Tarkov\build\Logs`）；
+>   自动探测重写（注册表 + Steam 库 `libraryfolders.vdf` + 各盘符常见位置，并按"最新会话"挑目录），旧 `文档\Escape from Tarkov\Logs` 不再被误用。
+> - **日志任务同步**：解析 `output_*.log` 里的交易商消息通知（`new_message` 的 `templateId` 即任务 id）——
+>   接取自动画到地图上；**已完成 / 失败的任务从地图上移除**；侧边栏有 `日志·进行中 / 已完成 / 失败` 角标与同步统计。
+> - **小地图上方「本图杀人任务」**：圆形雷达窗口上方多一条标题条，列出当前地图上正在做（日志同步进行中 / 已勾选）的击杀任务（任务名 + 目标 + ×数量）；
+>   设置里可关。
+> - **数据刷新到 1.4**：地图数据 kaedeori 4.13.23（新增 **末路** 地图与 7 层底图、撤离点/Boss/物资全量更新、瓦片重下）；
+>   任务库合并 [逃离塔科夫中文Wiki](https://www.eftarkov.com)（`tools/fetch-wiki-quests.js`）：新增 44 个 1.4 新任务（引路之手系列 / 末路 / 圣诞活动…），
+>   任务 515 → 559，新任务的目标 / 击杀识别 / 坐标由 Wiki 标点按 `locatorConfigs` 仿射标定换算回世界坐标；攻略与截图同步刷新（2252 张）。
 
 《逃离塔科夫》的第三方实时地图辅助工具：
 **监听游戏日志自动识别当前地图 + 监听截图目录自动定位玩家 + 悬浮小地图**。
@@ -26,8 +37,9 @@
 
 ## 原理
 
-1. **自动识图**：塔科夫每次进局会在 `文档\Escape from Tarkov\Logs\log_<时间>_<版本>\` 写入
-   `application_*.log`。日志中的
+1. **自动识图**：塔科夫每次进局会在日志目录的 `log_<时间>_<版本>\` 写入
+   `application_*.log`（**1.4.0.0 起在 `游戏安装目录\build\Logs\`**，老版本在 `文档\Escape from Tarkov\Logs\`；
+   软件会按"哪个目录里有更新的会话"自动选，见 `src/game-dirs.js`）。日志中的
    - `scene preset path:maps/<bundle>_preset.bundle`（进图加载）
    - `Location: <raidCode>`（NetworkGameCreate，进局时刻）
    即可确定 raidCode → 地图。监听器持续追加读取最新会话日志，自动切换地图。
@@ -124,13 +136,15 @@ tarkov-offline-map/
 ├─ preload.js                contextBridge API
 ├─ CHANGELOG.md              更新日志（按提交记录手工整理；npm run changelog 可按区间草拟）
 ├─ src/
-│  ├─ constants.js           bundle→raidCode→地图 映射表、正则
+│  ├─ constants.js           bundle→raidCode→地图 映射表（含末路/码头/破冰船）、正则
+│  ├─ game-dirs.js           游戏目录探测（1.4 日志搬家：Steam 库 vdf / 常见路径 / 挑最新会话）
 │  ├─ maps-data.js           data/maps-dump.json 加载与查询（含本地瓦片底图可用性）
 │  ├─ tiles.js               瓦片底图落盘路径规则（远端 tilePath → data/tiles/<目录>）
-│  ├─ mini-geometry.js       小地图悬浮窗拖动/钳位几何（纯函数，带单测）
+│  ├─ mini-geometry.js       小地图悬浮窗拖动/钳位几何（纯函数，带单测；含标题条窗口几何）
 │  ├─ projection.js          投影/四元数/朝向（复刻原站公式）
 │  ├─ parsers.js             截图文件名 & 日志行解析
 │  ├─ log-watcher.js         日志目录监听（新会话切换 + 追加读 + 启动回补）
+│  ├─ quest-sync.js          日志任务同步（output 日志交易商消息 → 进行中/完成/失败 + 落盘轮询）
 │  ├─ screenshot-watcher.js  截图目录监听
 │  ├─ auto-shot.js           定时自动截图（模拟截图键）的决策 + PowerShell 按键助手
 │  ├─ annotations.js         手动标注存储（清洗/读写，世界坐标）
@@ -152,6 +166,7 @@ tarkov-offline-map/
 │  ├─ season-images/         位置参考截图原图（419 张 webp，约 73MB，离线可看）
 │  └─ icons/                 标记图标 + season_<类型>.webp 赛季文件图标
 ├─ tools/
+│  ├─ fetch-wiki-quests.js   用中文 Wiki 刷新任务库（515 任务页 + 互动地图标点 + locatorConfigs 标定换算；npm run fetch:wiki）
 │  ├─ fetch-all.js           数据快照脚本（重新拉取地图配置 + SVG）
 │  ├─ fetch-tiles.js         实验室/迷宫/破冰船的瓦片底图下载（原站固定 z=3，约 1230 张）
 │  ├─ fetch-season.js        赛季文件刷点快照（含中文名/说明/图标）
@@ -330,22 +345,35 @@ npm run visual-test  # 可视化自检：自动注入工厂位置并截屏到 te
   （包括别的图上才有的组，不会出现"全关之后切张图又冒出来"）
 - `tools/verify-quests.js` 里有一条自动断言：**地图上用到的每个图标都必须在图例里找得到**，缺一个就 FAIL
 
-### 关于"自动识别当前接了哪些任务"（为什么没做）
+### 日志任务同步（v3.0，自动识别进行中 / 完成 / 失败）
 
-查过真实日志，结论是**做不到可靠**，记录在此免得以后重复踩：
+以前结论是"日志里拿不到任务状态"（`application_000.log` / `backend_000.log` 确实没有）。
+v3.0 找到了可靠来源：**`output_*.log`（Unity Player.log 副本）里完整打印了 push-notifications 的交易商消息 JSON**。
+接取 / 完成 / 失败任务时交易商会发一条 `new_message`，`templateId` 的第一段就是任务 id（与 tarkov.dev / 中文 Wiki 同源）：
 
-- 我们正在监听的 `application_000.log`、`backend_000.log` **完全没有任务数据**
-  （backend 只记录请求的 URL，`responseText:` 后面的响应体是空的）
-- 同一个会话目录里的 `output_000.log`（Unity 的 Player.log 拷贝）里能抓到任务 **ID**：
-  `<b>Quest.</b> Can't find condition for target <ID> quest id: <ID>`、
-  `Counter with id <ID> can't be found for quest <ID>`、`ITEMS_TO_DROP` 物品清单。
-  其中 `quest id` 跨会话完全稳定（两次会话都是同一批 27 个），**但这些 ID 在公开任务数据里一个都查不到**
-  （tarkov.dev 515 个任务 0/27 命中，且数据集里有比它们更新的 ID），疑似新版"任务链/主线任务"命名空间；
-  日志也给不出任务**状态**（进行中/可接/已完成）和名称
-- 所以：**勾选是主干，自动识别是未来的增益层**。手头能做的自动化已经做了——
-  当前地图、楼层、面板跟随都是自动的；日志里的 27 个 ID 也可以先埋点，等数据源补齐再回填。
+| `message.type` | `templateId` 形如 | 含义 | 同步后的状态 |
+|---|---|---|---|
+| 10 | `<questId> description` | 接取任务（交易商发来任务说明） | `active` 进行中 |
+| 12 | `<questId> successMessageText [traderId 0]` | 完成任务（附奖励物品） | `done` 已完成 |
+| 11 | `<questId> failMessageText` | 任务失败 | `failed` 失败 |
+
+- 解析在 `src/quest-sync.js`：增量读 `output_*.log`（记录每个文件的已读偏移，落盘到 `userData/quest-sync.json`）。
+  首次启动回补全部历史会话约 4 秒（1.5GB 日志），之后只追最新会话的新尾巴（每秒轮询）。
+- **进行中 → 自动画到地图上**（不用手动勾选；雷达上也同步）。
+- **已完成 / 失败 → 从地图上移除**（哪怕之前手动勾过；侧边栏行变灰划线并标注「已从地图移除」）。
+- 侧边栏状态栏显示 `日志同步: 进行中 N / 已完成 M`；任务行有 `日志·进行中 / 日志·已完成 / 日志·失败` 角标；
+  面板右上角「同步↺」可清空同步结果重新回补（比如换了账号/清了日志）。
+- 手动勾选仍然保留并有效（两者是并集）：日志同步是自动层，手动勾选是兜底/预览其他任务的层。
+- 局限：日志只给"接取/完成/失败"，**没有击杀进度数字**（0/10 这类）——所以小地图上方只列目标与数量要求。
 
 ### 圆形小地图雷达怎么用
+
+**小地图上方「本图杀人任务」（v3.0）**：圆形雷达窗口上面多了一条 76 DIP 高的标题条（窗口高度 = 圆盘边长 + 76），
+列出**当前地图**上正在做（日志同步进行中 或 已勾选）且**未完成 / 未失败**的击杀任务：
+每行 = 任务名（黄） + 目标简述（自动去掉"在XX…"状语与末尾数量） + `×数量`（红），最多 3 行，超出显示"还有 N 项"。
+击杀目标按"目标自带地图 → 任务地图 → 任意地图"判定归属；已完成/失败的任务不会出现。
+设置 → 圆形小地图雷达 里的「小地图上方显示本图杀人任务」可关（默认开；关闭后窗口退回正方形）。
+标题条和圆盘一样可以按住拖动窗口；缩放/看门狗/钳制都以**圆盘中心**为基准（标题条不会让圆盘跳位）。
 
 
 雷达上**默认没有任何按钮**：所有开关都在"设置 → 圆形小地图雷达"里调，**拖一下就立刻生效**

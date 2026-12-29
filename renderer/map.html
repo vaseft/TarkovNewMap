@@ -81,6 +81,7 @@
         <span class="quest-title">任务</span>
         <span id="quest-badge" class="quest-badge">0</span>
         <div class="quest-head-actions">
+          <button id="quest-sync-reset" title="重置日志任务同步（清空已同步状态并重新从日志回补）">同步↺</button>
           <button id="quest-reset" title="清空所有勾选">清空</button>
           <button id="quest-close" title="收起任务栏">×</button>
         </div>
@@ -228,6 +229,7 @@
           <label class="row"><input type="checkbox" id="set-mini-auto-floor" /> 按玩家高度自动切换楼层（默认开）</label>
           <label class="row"><input type="checkbox" id="set-mini-click-through" /> 点击穿透：雷达看得到但点不着（鼠标直接作用到游戏）</label>
           <label class="row"><input type="checkbox" id="set-mini-follow" /> 缩放跟随互动地图（默认关：按自己的显示半径）</label>
+          <label class="row"><input type="checkbox" id="set-mini-kill-header" /> 小地图上方显示「本图杀人任务」（日志同步进行中 / 已勾选的击杀任务）</label>
           <label class="row">雷达上显示标注
             <select id="set-mini-annos">
               <option value="off">不显示</option>

@@ -44,6 +44,18 @@ const BUNDLE_TO_RAIDCODE = {
   shoreline: 'Shoreline',
   woods_preset: 'Woods',
   woods: 'Woods',
+  // ---- 1.4.0.0 起补齐的地图（码头 / 破冰船 / 末路）：bundle 名先按常见命名兜底，
+  //      真正进图时日志里的 rcid 也会兜一层（resolveRaidCode 不区分大小写）。
+  terminal_preset: 'Terminal',
+  terminal: 'Terminal',
+  icebreaker_preset: 'Icebreaker',
+  icebreaker: 'Icebreaker',
+  end_of_line_preset: 'EndOfLine',
+  end_of_line: 'EndOfLine',
+  end_of_the_line_preset: 'EndOfLine',
+  end_of_the_line: 'EndOfLine',
+  endofline_preset: 'EndOfLine',
+  endofline: 'EndOfLine',
 };
 
 // ---------------------------------------------------------------------------
@@ -66,6 +78,11 @@ const RCID_TO_RAIDCODE = {
   shopping_mall: 'Interchange',
   shoreline: 'Shoreline',
   woods: 'Woods',
+  terminal: 'Terminal',
+  icebreaker: 'Icebreaker',
+  endofline: 'EndOfLine',
+  end_of_line: 'EndOfLine',
+  end_of_the_line: 'EndOfLine',
 };
 
 // ---------------------------------------------------------------------------
@@ -88,7 +105,32 @@ const RAIDCODE_TO_MAPKEY = {
   TarkovStreets: 'streets-of-tarkov',
   laboratory: 'the-lab',
   Labyrinth: 'the-labyrinth',
+  // 1.4.0.0：末路（End_of_line）/ 码头 / 破冰船 / 实验室暗区等变体
+  EndOfLine: 'endofline',
+  End_of_line: 'endofline',
+  EndOfTheLine: 'endofline',
+  endofline: 'endofline',
+  Terminal: 'terminal',
+  Icebreaker: 'icebreaker',
+  TheLabDark: 'the-lab',
+  GroundZeroTutorial: 'ground-zero',
 };
+
+/**
+ * raidCode -> 地图 key：先精确查表，查不到再做不区分大小写/分隔符的宽松匹配。
+ * （BSG 改过 Location 的大小写写法，例如 `RezervBase` / `Rezerv_Base`；
+ *  1.4 新增的末路在不同处会写成 EndOfLine / End_of_line / end-of-the-line。）
+ */
+function mapKeyForRaidCode(raidCode) {
+  if (!raidCode) return null;
+  if (RAIDCODE_TO_MAPKEY[raidCode]) return RAIDCODE_TO_MAPKEY[raidCode];
+  const norm = (s) => String(s).toLowerCase().replace(/[_\-\s]/g, '');
+  const want = norm(raidCode);
+  for (const [k, v] of Object.entries(RAIDCODE_TO_MAPKEY)) {
+    if (norm(k) === want) return v;
+  }
+  return null;
+}
 
 // 地图 key → 仓库 data/maps/ 下的 SVG 文件名（与 maps-dump 的 svgPath basename 对应）
 const MAPKEY_TO_SVG = {
@@ -104,6 +146,8 @@ const MAPKEY_TO_SVG = {
   shoreline: 'Shoreline.svg',
   reserve: 'Reserve.svg',
   lighthouse: 'Lighthouse.svg',
+  terminal: 'Terminal.svg',
+  endofline: 'EndOfLine.svg',
   // theLab / icebreaker / labyrinth 上游没有 SVG，底图走 data/tiles 下的瓦片
   // （见 src/tiles.js 与 renderer/common/map-view.js 的 satelliteLayout）
 };
@@ -128,6 +172,7 @@ module.exports = {
   BUNDLE_TO_RAIDCODE,
   RCID_TO_RAIDCODE,
   RAIDCODE_TO_MAPKEY,
+  mapKeyForRaidCode,
   MAPKEY_TO_SVG,
   SESSION_DIR_RE,
   SCREENSHOT_RE_STRICT,

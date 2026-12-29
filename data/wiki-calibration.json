@@ -1,0 +1,132 @@
+{
+ "source": "https://www.eftarkov.com/assets/js/interactive-map.js (locatorConfigs)",
+ "fetchedAt": "2026-12-29T09:29:55.475Z",
+ "maps": {
+  "6abfb97d7cf98258c40ebf11": {
+   "originX": 3168.579876,
+   "originY": 3812.082061,
+   "xFromX": 15,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": -15,
+   "headingOffset": 180
+  },
+  "69af492a4819ea4ba10a69c5": {
+   "originX": 1500,
+   "originY": 2700,
+   "xFromX": -25,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 25,
+   "headingOffset": 0
+  },
+  "653e6760052c01c1c805532f": {
+   "originX": 600,
+   "originY": 300,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "56f40101d2720b2a4d8b45d6": {
+   "originX": 1600,
+   "originY": 600,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "5704e3c2d2720bac5b8b4567": {
+   "originX": 1200,
+   "originY": 1840,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "5704e4dad2720bb55b8b4567": {
+   "originX": 550,
+   "originY": 1050,
+   "xFromX": -1,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 1,
+   "headingOffset": 0
+  },
+  "5704e554d2720bac5b8b456e": {
+   "originX": 570,
+   "originY": 450,
+   "xFromX": -1,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 1,
+   "headingOffset": 0
+  },
+  "5714dbc024597771384a510d": {
+   "originX": 1166,
+   "originY": 974,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "5704e5fad2720bc05b8b4567": {
+   "originX": 600,
+   "originY": 520,
+   "xFromX": -1.931851652578,
+   "xFromZ": 0.517638090205,
+   "yFromX": 0.517638090205,
+   "yFromZ": 1.931851652578,
+   "headingOffset": -14
+  },
+  "5714dc692459777137212e12": {
+   "originX": 660,
+   "originY": 620.437,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "5b0fc42d86f7744a585f9105": {
+   "originX": 4610,
+   "originY": 2870,
+   "xFromX": 0,
+   "xFromZ": 10,
+   "yFromX": 10,
+   "yFromZ": 0,
+   "headingOffset": -90
+  },
+  "6733700029c367a3d40b02af": {
+   "originX": 485,
+   "originY": 602,
+   "xFromX": 0,
+   "xFromZ": 10,
+   "yFromX": 10,
+   "yFromZ": 0,
+   "headingOffset": -90
+  },
+  "65cc8f81a9aac3e77d0cfd3e": {
+   "originX": 926,
+   "originY": 1160,
+   "xFromX": -2,
+   "xFromZ": 0,
+   "yFromX": 0,
+   "yFromZ": 2,
+   "headingOffset": 0
+  },
+  "55f2d3fd4bdc2d5f408b4567": {
+   "originX": 800,
+   "originY": 850,
+   "xFromX": 0,
+   "xFromZ": -10,
+   "yFromX": -10,
+   "yFromZ": 0,
+   "headingOffset": 90
+  }
+ }
+}

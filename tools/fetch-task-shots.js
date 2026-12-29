@@ -94,6 +94,15 @@ function writeManifest(extra) {
   if (LIMIT) list = list.slice(0, LIMIT);
   console.log(`[shots] 待处理 ${list.length} 张（宽 ${WIDTH} q${QUALITY}）`);
 
+  // 已有成品（data/task-shots/<name>.webp）直接跳过：不重下原图、不重编码
+  // （1.4 新任务只会新增几十张，没必要把 1800+ 张老图全下一遍）
+  const oldManifest = (() => { try { return JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); } catch { return {}; } })();
+  const oldSizes = (oldManifest && oldManifest.sizes) || {};
+  const hasOutput = (name) => {
+    const f = path.join(OUTDIR, `${name}.webp`);
+    try { return fs.existsSync(f) && fs.statSync(f).size > 1024; } catch { return false; }
+  };
+
   // ---- 1) 下载 ----
   let done = 0, ok = 0, skip = 0;
   const failures = [];
@@ -101,6 +110,7 @@ function writeManifest(extra) {
   async function worker() {
     while (cursor < list.length) {
       const a = list[cursor++];
+      if (hasOutput(a.name)) { skip++; done++; continue; }
       const url = `https://www.eftarkov.com${a.url}`;
       const ext = extOf(a.url);
       const raw = path.join(RAW, `${a.name}.${ext}`);
@@ -121,6 +131,7 @@ function writeManifest(extra) {
   // ---- 2) 重编码 ----
   const jobs = [];
   for (const a of list) {
+    if (hasOutput(a.name)) continue;
     const ext = extOf(a.url);
     const raw = path.join(RAW, `${a.name}.${ext}`);
     if (!fs.existsSync(raw)) continue;
@@ -134,18 +145,18 @@ function writeManifest(extra) {
   }
   fs.writeFileSync(ENC_JOBS, JSON.stringify(jobs));
   console.log(`[enc] ${jobs.length} 张需要重编码 -> ${PYTHON}`);
-  const r = spawnSync(PYTHON, [path.join('tools', 'lib', 'reencode.py'), path.relative(REPO, ENC_JOBS), String(WIDTH), String(QUALITY), path.relative(REPO, ENC_OUT)], { cwd: REPO, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  const r = jobs.length ? spawnSync(PYTHON, [path.join('tools', 'lib', 'reencode.py'), path.relative(REPO, ENC_JOBS), String(WIDTH), String(QUALITY), path.relative(REPO, ENC_OUT)], { cwd: REPO, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }) : { status: 0, stdout: '' };
   if (r.stdout) process.stdout.write(r.stdout);
   if (r.status !== 0) {
     console.error('[enc] 失败 exit=' + r.status);
     console.error(String(r.stderr).slice(0, 2000));
     process.exitCode = 1;
   }
-  const enc = fs.existsSync(ENC_OUT) ? JSON.parse(fs.readFileSync(ENC_OUT, 'utf8')) : [];
+  const enc = fs.existsSync(ENC_OUT) && jobs.length ? JSON.parse(fs.readFileSync(ENC_OUT, 'utf8')) : [];
   const encErr = enc.filter((x) => x.error);
 
   // ---- 3) manifest ----
-  const sizes = {};
+  const sizes = { ...oldSizes };
   for (const x of enc) if (!x.error) sizes[x.name] = { w: x.w, h: x.h, bytes: x.bytes };
   const m = writeManifest({ sizes, failures });
   console.log(`[out] ${m.count} 张，${(m.bytes / 1024 / 1024).toFixed(1)} MB（重编码失败 ${encErr.length}，下载失败 ${failures.length}）`);

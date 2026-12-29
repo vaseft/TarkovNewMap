@@ -15,7 +15,7 @@
     }
     /* 圆盘只裁剪地图本体：裁剪挂在 body 上会把边缘的 UI 一起裁掉 */
     #mini-root {
-      position: absolute; inset: 0;
+      position: absolute; top: 76px; left: 0; right: 0; bottom: 0;
       /* 不透明圆形底盘：即使底图/玩家还没绘制，雷达也始终可见（透明窗口一旦不重绘就会"看着消失"） */
       background: radial-gradient(circle at 50% 50%, rgba(11,14,19,0.90) 0%, rgba(11,14,19,0.95) 72%, rgba(6,8,12,0.98) 100%);
       border-radius: 50%;
@@ -23,6 +23,52 @@
       clip-path: circle(50% at 50% 50%);
       box-shadow: inset 0 0 0 2px rgba(34,211,238,0.35), inset 0 0 24px rgba(0,0,0,0.55);
     }
+    /* 关闭「小地图上方显示本图杀人任务」时：窗口退回正方形，圆盘铺满 */
+    body.no-header #mini-root { top: 0; }
+    body.no-header #mini-header { display: none; }
+    /* 小地图上方：本图杀人任务（v3.0）
+       高度必须和主进程 src/mini-geometry.js 的 MINI_HEADER_H(76) 一致 */
+    #mini-header {
+      position: absolute; top: 0; left: 0; right: 0; height: 76px;
+      box-sizing: border-box;
+      margin: 0; padding: 6px 10px 7px;
+      background: linear-gradient(180deg, rgba(15,24,40,0.93) 0%, rgba(8,13,24,0.93) 100%);
+      border: 1px solid rgba(148,163,184,0.24);
+      border-radius: 14px;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+      color: #e7eef8;
+      font: 11px/1.35 "Inter", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      display: flex; flex-direction: column; gap: 2px;
+      overflow: hidden;
+      cursor: move;
+      pointer-events: auto;
+    }
+    .mh-title {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 700; letter-spacing: 0.03em;
+      color: #f8fafc;
+      flex: none; height: 16px;
+    }
+    .mh-title .mh-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: linear-gradient(135deg, #fb7185, #f43f5e);
+      box-shadow: 0 0 0 3px rgba(251,113,133,0.16), 0 0 10px rgba(244,63,94,0.85); flex: none;
+    }
+    .mh-title .mh-count {
+      margin-left: auto; font-weight: 700; font-size: 9.5px;
+      color: #ffe4e6; background: rgba(244,63,94,0.20);
+      border: 1px solid rgba(251,113,133,0.45); border-radius: 999px; padding: 0 6px; line-height: 15px;
+    }
+    #mini-kill-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+    .mh-row {
+      font-size: 11px; line-height: 16px; color: #e2eaf4;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      display: flex; align-items: baseline; gap: 4px;
+    }
+    .mh-row .mh-task { color: #fcd34d; font-weight: 600; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+    .mh-row .mh-obj { color: #c3d0e0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+    .mh-row .mh-n { color: #fb7185; font-weight: 700; flex: none; font-variant-numeric: tabular-nums; }
+    .mh-empty { font-size: 11px; color: #8394aa; line-height: 18px; }
     body.dragging #mini-root { box-shadow: inset 0 0 0 2px rgba(34,211,238,0.85), inset 0 0 24px rgba(0,0,0,0.55); }
     /* Ctrl + 拖动 = 平移圆盘里的地图：用琥珀色圆环区分"这次动的是地图，不是窗口" */
     body.panning #mini-root { box-shadow: inset 0 0 0 2px rgba(251,191,36,0.9), inset 0 0 24px rgba(0,0,0,0.55); }
@@ -67,6 +113,10 @@
   </style>
 </head>
 <body>
+  <div id="mini-header">
+    <div class="mh-title"><span class="mh-dot"></span>本图杀人任务<span id="mini-kill-count" class="mh-count"></span></div>
+    <div id="mini-kill-list"><span class="mh-empty">本图暂无进行中的击杀任务</span></div>
+  </div>
   <div id="mini-root"></div>
   <div id="mini-lockbar">
     <button id="mini-lock" tabindex="-1" title="开启点击穿透（雷达看得到点不着）">锁</button>

@@ -104,9 +104,10 @@ test('接线：雷达尺寸不再是写死的常量（拖动、看门狗、钳�
   assert.ok(/function miniSize\(\)/.test(main), 'main.js 缺少 miniSize()');
   assert.ok(/function applyMiniSize\(/.test(main), 'main.js 缺少 applyMiniSize()（滑块改大小要落到窗口上）');
   // 拖动、创建、看门狗、钳制都必须走 miniSize()，不能再出现字面量 300
-  assert.ok(/dragTarget\(c, offset, miniSize\(\)/.test(main), '拖动没有用当前配置的尺寸');
+  // （v3.0 起窗口 = 圆盘 + 顶部标题条：拖动/缩放改用 dragTargetRect / resizeAroundDiscCenter，但仍以 miniSize() 为准）
+  assert.ok(/dragTarget(Rect)?\(c, offset, miniSize\(\)/.test(main), '拖动没有用当前配置的尺寸');
   assert.ok(/const size = miniSize\(\)/.test(main), '创建窗口/看门狗没有用当前配置的尺寸');
-  assert.ok(/resizeAroundCenter\(b, size, area\)/.test(main), '改尺寸没有以圆盘中心为基准');
+  assert.ok(/resizeAround(DiscCenter|Center)\(b, size/.test(main), '改尺寸没有以圆盘中心为基准');
   // 雷达窗口是 resizable:false；有些平台会忽略"不可缩放窗口"的 setBounds 尺寸，
   // 所以设尺寸前后要临时放开/收回一次（窗口期全在同步代码里，用户碰不到）
   assert.ok(/setResizable\(true\)/.test(main) && /setResizable\(false\)/.test(main),

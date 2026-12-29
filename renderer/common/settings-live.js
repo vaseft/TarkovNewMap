@@ -47,6 +47,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-auto-floor', path: 'miniAutoFloor', kind: 'bool' },
   { sel: '#set-mini-click-through', path: 'miniClickThrough', kind: 'bool' },
   { sel: '#set-mini-follow', path: 'miniFollowMainZoom', kind: 'bool' },
+  { sel: '#set-mini-kill-header', path: 'miniKillHeader', kind: 'bool' },
   { sel: '#set-mini-annos', path: 'miniAnnos', kind: 'str' },
   // ---- 自动截图 ----
   { sel: '#set-autoshot', path: 'autoShot.enabled', kind: 'bool' },

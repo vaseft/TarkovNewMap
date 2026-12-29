@@ -4,7 +4,7 @@
  * 圆形小地图悬浮窗：跟随玩家 + 车头朝上 + 缩放
  */
 import { MapView, metersToScreen, panCenterAfterDrag, normalizeMiniAnnoMode, filterAnnosForMini, isNewLocation } from './common/map-view.js';
-import { taskLocation, questsFingerprint } from './common/quest-filter.js';
+import { taskLocation, questsFingerprint, killTasksForMap } from './common/quest-filter.js';
 import { pruneRoomToOnline } from './common/room.js';
 
 const api = window.api;
@@ -35,6 +35,13 @@ let questKey = null;         // 地图 + checked + showKill 的指纹（变了�
 let questDump = null;
 let questLoading = null;
 const MAX_MINI_QUESTS = 40;  // 与主窗口一致（一张图同时画太多任务会糊成一片）
+
+// 日志任务同步快照（主进程广播）：quests[id] = { status: 'active' | 'done' | 'failed' }
+// 主窗口与雷达用同一份状态：进行中的自动画；完成/失败的从地图上去掉。
+let syncSnap = null;
+// 小地图上方「本图杀人任务」标题条（v3.0）
+let lastKillSig = null;
+let currentKillTasks = [];
 
 // 地图 id -> 中文名（转移点文字要用：数据里 description 只写"前往"时靠它补目的地）
 let mapNames = null;
@@ -101,15 +108,29 @@ function ensureQuestDump() {
   return questLoading;
 }
 
+/** 日志同步状态集合：active = 进行中；blocked = 已完成/失败（要从地图与列表里去掉） */
+function questSyncSets() {
+  const qs = (syncSnap && syncSnap.quests) || {};
+  const active = new Set();
+  const blocked = new Set();
+  for (const [id, v] of Object.entries(qs)) {
+    if (!v) continue;
+    if (v.status === 'active') active.add(id);
+    else if (v.status === 'done' || v.status === 'failed') blocked.add(id);
+  }
+  return { active, blocked };
+}
+
 /**
  * 主窗口勾选的任务 -> 雷达图层。
- * 与 renderer/map.js#syncQuestLayer 同一套算法（同一份数据、同一份勾选），
+ * 与 renderer/map.js#syncQuestLayer 同一套算法（同一份数据、同一份勾选、同一份日志同步状态），
  * 这样"地图上看到的"和"雷达上看到的"永远一致。
  */
 async function syncQuestLayer(mapId) {
   const items = [];
   try {
     const dump = await ensureQuestDump();
+    const { active, blocked } = questSyncSets();
     // 谁勾了这个任务：'' = 我，其余是队友（房间共享的勾选）；同一个任务只画一次
     const ownersOf = new Map();
     const addOwner = (taskId, owner) => {
@@ -117,10 +138,12 @@ async function syncQuestLayer(mapId) {
       if (!ownersOf.has(taskId)) ownersOf.set(taskId, new Set());
       ownersOf.get(taskId).add(owner);
     };
-    for (const id of questCfg.checked) addOwner(id, '');
+    // 我这边 = 手动勾选 ∪ 日志进行中，去掉已完成/失败（和主窗口一致）
+    for (const id of questCfg.checked) if (!blocked.has(id)) addOwner(id, '');
+    for (const id of active) if (!blocked.has(id)) addOwner(id, '');
     for (const [pid, ids] of Object.entries(questCfg.peerQuests || {})) {
       if (!Array.isArray(ids)) continue;
-      for (const id of ids) addOwner(id, pid);
+      for (const id of ids) if (!blocked.has(id)) addOwner(id, pid);
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
     for (const task of dump.tasks || []) {
@@ -153,10 +176,96 @@ async function syncQuestLayer(mapId) {
  * 状态推送很频繁（每次定位、拖动都会来一条），这里靠指纹挡住重复计算。
  */
 async function maybeSyncQuests(mapId) {
-  const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}`;
+  const { active, blocked } = questSyncSets();
+  const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${[...active].sort().join(',')}|${[...blocked].sort().join(',')}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId);
+}
+
+// ---------------------------------------------------------------------------
+// 小地图上方「本图杀人任务」（v3.0）
+// 数据来源：任务库（quests-dump）+ 日志同步（进行中）/ 手动勾选（去掉已完成、失败）
+// 规则：当前地图上能做的击杀目标（目标自带地图则按目标；否则按任务地图；都没有 = 任意地图）
+// ---------------------------------------------------------------------------
+function killHeaderSig() {
+  const { active, blocked } = questSyncSets();
+  const checked = (questCfg.checked || []).filter((id) => !blocked.has(id));
+  return [detail ? detail.id : '', [...active].sort().join(','), [...blocked].sort().join(','), checked.slice().sort().join(',')].join('|');
+}
+
+/** 目标文字压缩成一行：去掉末尾数量（数量单独显示为 ×N）与开头的"在XX…"状语 */
+function shortKillText(text) {
+  let s = String(text || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s*\d+\s*(?:名|个|只|人|次)?\s*$/, '');
+  s = s.replace(/^在\s*[^，,。]{1,22}?(?:期间|之内|内|中)\s*/, '');
+  s = s.replace(/^在\s*[\u4e00-\u9fa5A-Za-z]{2,6}(?=(?:消灭|击杀|清除|杀死|猎杀|击毙|干掉|肃清))/, '');
+  return s || String(text || '');
+}
+
+function renderKillHeader(tasks) {
+  const list = document.getElementById('mini-kill-list');
+  const countEl = document.getElementById('mini-kill-count');
+  if (!list) return;
+  const rows = [];
+  for (const t of tasks || []) for (const o of t.objectives || []) rows.push({ t, o });
+  if (countEl) countEl.textContent = tasks && tasks.length ? `${tasks.length} 个任务` : '';
+  list.textContent = '';
+  if (!rows.length) {
+    const empty = document.createElement('span');
+    empty.className = 'mh-empty';
+    empty.textContent = '本图暂无进行中的击杀任务';
+    list.appendChild(empty);
+    return;
+  }
+  const MAX_ROWS = 3;
+  const overflow = rows.length > MAX_ROWS;
+  for (const r of rows.slice(0, overflow ? MAX_ROWS - 1 : MAX_ROWS)) {
+    const div = document.createElement('div');
+    div.className = 'mh-row';
+    div.title = `${r.t.name}${r.t.traderName ? ` · ${r.t.traderName}` : ''}${r.t.synced ? '（日志同步 · 进行中）' : ''}\n${r.o.text}`;
+    const task = document.createElement('span');
+    task.className = 'mh-task';
+    task.textContent = r.t.name;
+    const obj = document.createElement('span');
+    obj.className = 'mh-obj';
+    obj.textContent = shortKillText(r.o.text);
+    const n = document.createElement('span');
+    n.className = 'mh-n';
+    n.textContent = `×${r.o.count}`;
+    div.append(task, obj, n);
+    list.appendChild(div);
+  }
+  if (overflow) {
+    const more = document.createElement('div');
+    more.className = 'mh-row';
+    const span = document.createElement('span');
+    span.className = 'mh-obj';
+    span.textContent = `…还有 ${rows.length - (MAX_ROWS - 1)} 项（主窗口任务面板看全部）`;
+    more.appendChild(span);
+    list.appendChild(more);
+  }
+}
+
+async function syncKillHeader() {
+  if (!detail || !detail.id) return;
+  const mapId = detail.id;
+  const sig = killHeaderSig();
+  if (sig === lastKillSig) return;
+  lastKillSig = sig;
+  let tasks = [];
+  try {
+    const dump = await ensureQuestDump();
+    const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
+    const { active, blocked } = questSyncSets();
+    const checked = new Set((questCfg.checked || []).filter((id) => !blocked.has(id)));
+    tasks = killTasksForMap(dump.tasks || [], mapId, { active, checked, done: blocked, tradersById: traders });
+  } catch (e) {
+    tasks = [];
+  }
+  if (!detail || detail.id !== mapId) return; // 取数据期间换图了：这份结果作废
+  currentKillTasks = tasks;
+  renderKillHeader(tasks);
 }
 
 /** 以 (x,z) 为中心时，让半径 RADIUS_M 正好铺满圆盘的缩放（小地图的"标准视野"） */
@@ -220,11 +329,15 @@ function centerOnMap() {
 
 async function applyState(s) {
   if (!s || !s.mapId) return;
+  // 日志任务同步快照（v3.0）：先落地，后面的任务图层 / 本图杀人任务标题条都要用
+  if (s.questSync !== undefined) syncSnap = s.questSync;
   // 队友已经退出房间 -> 他共享的标注/勾选也不该留在雷达上（服务端会保留他的数据，
   // 但"画不画"要按此刻在不在房间里算；他回来时同一份数据立刻又能画出来）
   const room = pruneRoomToOnline(s.room);
   // 配置先落地（RADIUS_M 影响标准视野的缩放）
   if (s.config) {
+    // 「小地图上方显示本图杀人任务」开关：关闭时把标题条收起来（窗口高度由主进程同步缩回）
+    document.body.classList.toggle('no-header', s.config.miniKillHeader === false);
     view.setMarkerToggles(s.config.markerToggles);
     // 图例大类里"关掉文字"的：雷达上这一类只留图标（与主窗口共用同一份开关）
     view.setLabelToggles(s.config.labelToggles);
@@ -362,6 +475,8 @@ async function applyState(s) {
   const split = filterAnnosForMini(miniAnnosMode, myAnnos, peerAnnos);
   view.setAnnotations(split.mine);
   view.setPeerAnnos(split.peers);
+  // 小地图上方「本图杀人任务」标题条：地图 / 日志同步 / 勾选变了才重算
+  syncKillHeader();
 }
 
 api.onState((s) => applyState(s));
@@ -400,6 +515,7 @@ window.__mini = {
   setPan: (x, y) => { panOffset.x = Number(x) || 0; panOffset.y = Number(y) || 0; centerOnPlayer(false); },
   viewport: () => view.getViewport(),
   player: () => view.player,
+  killTasks: () => currentKillTasks,
 };
 
 

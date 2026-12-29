@@ -249,3 +249,80 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
   .brand { display: none; }
   .data-time { display: none; }
 }
+
+/* ==========================================================================
+   Modern UI 主题层（v3.1）—— 与 map.css 的现代主题同一套变量与观感
+   ========================================================================== */
+:root {
+  --bg: #070b13;
+  --panel: #0e1726;
+  --panel2: #141f33;
+  --line: rgba(148, 163, 184, 0.16);
+  --text: #e7eef8;
+  --muted: #93a5bc;
+  --accent: #38bdf8;
+  --green: #34d399;
+  --yellow: #fbbf24;
+  --red: #fb7185;
+  --grad-accent: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+  --grad-active: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.20));
+}
+html, body { background: var(--bg); }
+body {
+  background:
+    radial-gradient(1100px 640px at 10% -6%, rgba(56, 189, 248, 0.10), transparent 60%),
+    radial-gradient(900px 560px at 96% 106%, rgba(99, 102, 241, 0.12), transparent 62%),
+    linear-gradient(180deg, #080d17 0%, #060a12 100%);
+  color: var(--text);
+  font: 13px/1.5 "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.26); border: 2px solid transparent; background-clip: content-box; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(125, 211, 252, 0.55); background-clip: content-box; }
+
+.topbar {
+  padding: 9px 16px;
+  background: linear-gradient(180deg, rgba(12, 19, 33, 0.92), rgba(9, 15, 27, 0.86));
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+}
+.brand-dot { background: var(--grad-accent); box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.14), 0 0 14px rgba(56, 189, 248, 0.75); }
+.brand h1 {
+  font-size: 15px; font-weight: 700; letter-spacing: 0.02em;
+  background: linear-gradient(92deg, #f1f5f9 0%, #bae6fd 48%, #c7d2fe 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+button {
+  padding: 5px 11px; font-size: 12px; font-weight: 500; border-radius: 9px;
+  color: #cbd7e6; background: rgba(148, 163, 184, 0.075); border: 1px solid var(--line);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+button:hover { color: #fff; background: rgba(56, 189, 248, 0.13); border-color: rgba(56, 189, 248, 0.55); box-shadow: 0 6px 16px rgba(56, 189, 248, 0.14); transform: translateY(-1px); }
+button:disabled:hover { transform: none; box-shadow: none; background: rgba(148, 163, 184, 0.075); }
+.tab { padding: 4px 11px; font-size: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.07); border-color: transparent; color: var(--muted); }
+.tab:hover { color: #e2e8f0; background: rgba(148, 163, 184, 0.13); border-color: rgba(148, 163, 184, 0.22); transform: none; box-shadow: none; }
+.tab.active { background: var(--grad-active); border-color: rgba(56, 189, 248, 0.6); color: #e0f2fe; box-shadow: 0 4px 14px rgba(56, 189, 248, 0.16); }
+select, input[type=search], input[type=text] {
+  height: 30px; padding: 0 26px 0 10px; font-size: 12px; border-radius: 9px;
+  background-color: rgba(148, 163, 184, 0.085); color: var(--text); border: 1px solid var(--line);
+  outline: none; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238ea0b6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center;
+}
+input[type=search] { padding-right: 10px; background-image: none; }
+select:focus, input[type=search]:focus, input[type=text]:focus { border-color: rgba(56, 189, 248, 0.75); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.20); }
+select option { background: #0e1726; color: var(--text); }
+.table-wrap { border-radius: 14px; border: 1px solid var(--line); background: rgba(11, 18, 31, 0.72); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.lib-table thead th { background: rgba(148, 163, 184, 0.07); color: #a9bacd; font-weight: 600; border-bottom: 1px solid var(--line); }
+.lib-table tbody td { border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
+.lib-table tbody tr[tabindex]:hover { background: rgba(56, 189, 248, 0.08); }
+.lib-table tbody tr.selected { background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.04)); box-shadow: inset 2px 0 0 0 var(--accent); }
+.lib-detail { background: rgba(11, 18, 31, 0.78); border-left: 1px solid var(--line); backdrop-filter: blur(16px); }
+.detail-head { border-bottom: 1px solid var(--line); }
+.detail-title, .detail-name { color: #f8fafc; font-weight: 700; }
+.stat, .trait-card, .level-block, .btr-map, .detail-note { background: rgba(148, 163, 184, 0.055); border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 12px; }
+.tag { border-radius: 999px; background: rgba(148, 163, 184, 0.10); border: 1px solid rgba(148, 163, 184, 0.20); }
+code { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: #bae6fd; border-radius: 6px; }
+.link-btn { color: #7dd3fc; }
