@@ -47,20 +47,21 @@ test('拖动时同样受工作区钳制（不会把窗口拖丢）', () => {
 // ---------------------------------------------------------------------------
 // 雷达窗口大小（设置里那个滑块）
 // ---------------------------------------------------------------------------
-test('雷达窗口大小：老配置/乱写一律回默认 300，越界夹到 180~560', () => {
+test('雷达窗口大小：老配置/乱写一律回默认 300，越界夹到 160~900（v3.2 放宽上限）', () => {
   assert.strictEqual(MINI_SIZE_DEFAULT, 300);
-  assert.strictEqual(MINI_SIZE_MIN, 180);
-  assert.strictEqual(MINI_SIZE_MAX, 560);
+  assert.strictEqual(MINI_SIZE_MIN, 160);
+  assert.strictEqual(MINI_SIZE_MAX, 900);
   assert.strictEqual(clampMiniSize(undefined), 300);
   assert.strictEqual(clampMiniSize(null), 300);
   assert.strictEqual(clampMiniSize(''), 300);
   assert.strictEqual(clampMiniSize('abc'), 300);
   assert.strictEqual(clampMiniSize(NaN), 300);
-  assert.strictEqual(clampMiniSize(0), 180);
-  assert.strictEqual(clampMiniSize(-50), 180);
-  assert.strictEqual(clampMiniSize(9999), 560);
+  assert.strictEqual(clampMiniSize(0), 160);
+  assert.strictEqual(clampMiniSize(-50), 160);
+  assert.strictEqual(clampMiniSize(9999), 900);
   assert.strictEqual(clampMiniSize(420), 420);
   assert.strictEqual(clampMiniSize(419.6), 420); // 四舍五入到整数像素
+  assert.strictEqual(clampMiniSize(1200), 900);
 });
 
 test('改尺寸以圆盘中心为基准（盯着的那块地图不动）', () => {

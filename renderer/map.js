@@ -407,6 +407,7 @@ function openSettings() {
   $('#set-mini-click-through').checked = !!c.miniClickThrough;
   $('#set-mini-follow').checked = !!c.miniFollowMainZoom;
   $('#set-mini-kill-header').checked = c.miniKillHeader !== false;
+  $('#set-mini-kill-fade').value = c.miniKillFadeSec ?? 10;
   $('#set-mini-annos').value = ['off', 'mine', 'all'].includes(c.miniAnnos) ? c.miniAnnos : 'all';
   // 自动截图（定时刷新定位）
   const as = c.autoShot || {};

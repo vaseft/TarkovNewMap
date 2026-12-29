@@ -151,6 +151,7 @@ function loadSettings() {
     miniFollowMainZoom: false, // 小地图缩放依据: false=小地图自身, true=跟随互动地图缩放
     miniAnnos: 'all',          // 雷达上显示标注：off=不显示 | mine=只显示我的 | all=我的+队友的
     miniKillHeader: true,      // 小地图上方显示「本图杀人任务」标题条（v3.0）
+    miniKillFadeSec: 10,       // 本图杀人任务显示多少秒后淡出（0 = 不淡出；设置页可调 0~60）
     // 定时自动截图（默认关）：按配置的间隔替你按一次游戏截图键，
     // 让游戏写出带坐标的截图 -> 定位/轨迹持续刷新。按键可配置（游戏内改过截图键就填那个）
     autoShot: {
@@ -242,6 +243,13 @@ function loadSettings() {
   if (!['off', 'mine', 'all'].includes(String(merged.miniAnnos))) merged.miniAnnos = defaults.miniAnnos;
   // 雷达窗口大小：老存档没有这个字段 -> 300；手改坏/超范围一律夹回可用区间
   merged.miniSize = clampMiniSize(merged.miniSize, defaults.miniSize);
+  // 本图杀人任务淡出秒数：老存档没有 -> 10；非法值回默认，夹到 0~60（0 = 不淡出）
+  {
+    const n = Math.round(Number(merged.miniKillFadeSec));
+    merged.miniKillFadeSec = Number.isFinite(n) && String(merged.miniKillFadeSec ?? '').trim() !== ''
+      ? Math.max(0, Math.min(60, n))
+      : defaults.miniKillFadeSec;
+  }
   // 一次性迁移：0.18 是"每个任务一个颜色 + 实心圆点"时代的老默认值，现在任务标记
   // 统一成图例的橘色半透明样式（默认 0.25）。只搬"恰好还是老默认"的存档，
   // 用户自己调过的数值（0.20/0.30…）不动。

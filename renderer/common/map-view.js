@@ -1029,7 +1029,7 @@ export class MapView {
     const now = Date.now();
     const trailFrag = document.createDocumentFragment();
     const frag = document.createDocumentFragment();
-    const uiScale = Math.max(0.6, Math.min(1.8, this.markerScale || 1));
+    const uiScale = Math.max(0.6, Math.min(3, this.markerScale || 1));
     const scaleFactor = this.mini ? 1 : Math.max(0.7, Math.min(1.5, Math.pow(this.view.scale / (this.refScale || this.view.scale || 1), 0.15)));
 
     for (const peer of this.peers) {
@@ -1312,20 +1312,25 @@ export class MapView {
     // 雷达：圆盘外的任务区域/刷新点不画（透明小窗最怕无谓的 DOM；主窗口 cullR=0，不裁）
     const cullR = this.#miniDiscRadius();
     const frag = document.createDocumentFragment();
+    // v3.2：任务标记（小框 / 虚线圈 / 边框）跟随「标记大小」设置缩放（0.5x~3x）
+    const qs = Math.max(0.5, Math.min(3, this.markerScale || 1));
+    const qBox = QUEST_BOX * qs;
+    const qStroke = Math.max(1.2, 1.8 * qs);
+    const qSpotR = 6.5 * qs;
     // 任务标记统一用图例里那个橘色（#f59e0b）：区域 = 橘色半透明面 + 橘色边框，
     // 地点 = 橘色半透明小框，刷新点 = 橘色虚线圈 —— 跟图例 swatch 一模一样。
     // （以前每个任务按 id 分到一个颜色，地图上出现绿圆点/紫圆点，和图例对不上）
     const color = QUEST_COLOR;
     for (const item of items) {
       if (!this.#questVisible(item)) continue;
-      // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
+      // 鼠标悬停只提示"这是任务标记 / 是谁勾选的"，**不显示任务名字**（v3.2：地图上保持干净）
       const ownerTip = item.ownersText ? `（${item.ownersText} 勾选）` : '';
       for (const z of showZones ? item.zones || [] : []) {
         // 不在当前楼层的区域淡化（有定位时才有意义）——不隐藏，因为有些区域跨层
         const offFloor = py != null && z.top != null && z.bottom != null && (z.top < py - 1.5 || z.bottom > py + 1.5);
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
-        let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + QUEST_BOX;
+        let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + qBox;
         if (z.outline && z.outline.length >= 3) {
           const pts = [];
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1345,7 +1350,7 @@ export class MapView {
             poly.setAttribute('fill-opacity', String(offFloor ? op * 0.4 : op));
             poly.setAttribute('stroke', color);
             poly.setAttribute('stroke-opacity', offFloor ? '0.35' : '0.95');
-            poly.setAttribute('stroke-width', '1.8');
+            poly.setAttribute('stroke-width', String(qStroke));
             if (offFloor) poly.setAttribute('stroke-dasharray', '4 4');
             poly.setAttribute('pointer-events', 'none'); // 大块区域不吃鼠标，地图照常拖动
             frag.appendChild(poly);
@@ -1357,19 +1362,19 @@ export class MapView {
         const sc = this.#worldToScreen(pc.x, pc.y);
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
-        box.setAttribute('x', String(sc.x - QUEST_BOX / 2));
-        box.setAttribute('y', String(sc.y - QUEST_BOX / 2));
-        box.setAttribute('width', String(QUEST_BOX));
-        box.setAttribute('height', String(QUEST_BOX));
-        box.setAttribute('rx', '2.5');
+        box.setAttribute('x', String(sc.x - qBox / 2));
+        box.setAttribute('y', String(sc.y - qBox / 2));
+        box.setAttribute('width', String(qBox));
+        box.setAttribute('height', String(qBox));
+        box.setAttribute('rx', String(2.5 * qs));
         box.setAttribute('fill', color);
         box.setAttribute('fill-opacity', offFloor ? '0.14' : '0.3');
         box.setAttribute('stroke', color);
-        box.setAttribute('stroke-width', '1.8');
+        box.setAttribute('stroke-width', String(qStroke));
         if (offFloor) box.setAttribute('stroke-dasharray', '3 2');
         box.setAttribute('class', 'quest-dot');
         box.style.cursor = 'pointer';
-        box.appendChild(titleNode(`${item.label || '任务'}${ownerTip} · 点击看详情`));
+        box.appendChild(titleNode(`任务标记${ownerTip} · 点击看详情`));
         box.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this.onQuestClick) this.onQuestClick(item, z);
@@ -1378,21 +1383,21 @@ export class MapView {
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
-        if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + QUEST_BOX) continue;
+        if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + qBox) continue;
         const s = this.#worldToScreen(pr.x, pr.y);
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
         c.setAttribute('cx', String(s.x));
         c.setAttribute('cy', String(s.y));
-        c.setAttribute('r', '6.5');
+        c.setAttribute('r', String(qSpotR));
         c.setAttribute('fill', color);
         c.setAttribute('fill-opacity', '0.18');
         c.setAttribute('stroke', color);
-        c.setAttribute('stroke-width', '1.8');
+        c.setAttribute('stroke-width', String(qStroke));
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
         c.style.cursor = 'pointer';
-        c.appendChild(titleNode(`${item.label || '任务'}${ownerTip} · 任务物品可能刷在这里（点击看详情）`));
+        c.appendChild(titleNode(`任务物品刷新点${ownerTip} · 任务物品可能刷在这里（点击看详情）`));
         c.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this.onQuestClick) this.onQuestClick(item, sp);
@@ -1696,7 +1701,7 @@ export class MapView {
     // 标记大小（复刻原站逻辑：屏幕尺寸恒定≈24px/文字12px，乘以用户"标记大小"设置，
     // 并随缩放轻微增长；下限保证整图视图仍可辨识）
     const ref = this.refScale || this.view.scale;
-    const uiScale = Math.max(0.5, Math.min(2, this.markerScale || 1));
+    const uiScale = Math.max(0.5, Math.min(3, this.markerScale || 1));
     // 小地图：图标明显放大（原来固定 12px，在游戏里"跟蚂蚁一样"完全看不清），并跟随"标记大小"设置
     const sf = this.mini
       ? uiScale

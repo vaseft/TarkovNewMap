@@ -117,10 +117,10 @@ test('雷达窗口大小：控件在设置页、字段进了映射表、主进�
   return (async () => {
     const { fieldOf } = await import('../renderer/common/settings-live.js');
     const f = fieldOf('#set-mini-size');
-    assert.ok(f, '设置页缺少「雷达窗口大小」的映射');
+    assert.ok(f, '设置页缺少「悬浮窗大小」的映射');
     assert.strictEqual(f.path, 'miniSize');
-    assert.strictEqual(f.min, 180);
-    assert.strictEqual(f.max, 560);
+    assert.strictEqual(f.min, 160);
+    assert.strictEqual(f.max, 900);
 
     const html = read('renderer/map.html');
     assert.ok(/id="set-mini-size"[^>]*type="range"|type="range"[^>]*id="set-mini-size"/.test(html),

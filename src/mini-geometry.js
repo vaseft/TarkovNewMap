@@ -10,10 +10,10 @@
 
 const KEEP_VISIBLE = 80; // 至少保留 80px 在屏幕内，避免窗口被拖到看不见的地方
 
-// 雷达窗口边长（DIP）：默认 300，可用设置里的滑块在 180~560 之间调
+// 雷达窗口边长（DIP）：默认 300，可用设置里的滑块在 160~900 之间调（v3.2 放宽上限，大屏可以放得更大）
 const MINI_SIZE_DEFAULT = 300;
-const MINI_SIZE_MIN = 180;
-const MINI_SIZE_MAX = 560;
+const MINI_SIZE_MIN = 160;
+const MINI_SIZE_MAX = 900;
 
 // 小地图上方「本图杀人任务」标题条的高度（DIP）。圆盘仍然铺满窗口宽度，
 // 窗口高度 = 圆盘边长 + 标题条高度；标题条固定在圆盘正上方（见 renderer/minimap.html）。

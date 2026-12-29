@@ -27,7 +27,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-all-markers', path: 'showAllMarkers', kind: 'bool' },
   { sel: '#set-auto-floor', path: 'autoFloor', kind: 'bool' },
   { sel: '#set-map-opacity', path: 'mapOpacity', kind: 'num', min: 0.2, max: 1, fallback: 1 },
-  { sel: '#set-marker-scale', path: 'markerScale', kind: 'num', min: 0.5, max: 2, fallback: 1 },
+  { sel: '#set-marker-scale', path: 'markerScale', kind: 'num', min: 0.5, max: 3, fallback: 1 },
   { sel: '#set-label-scale', path: 'labelScale', kind: 'num', min: 0.8, max: 2.5, fallback: 1 },
   // ---- 任务标记 ----
   { sel: '#set-quest-opacity', path: 'quests.opacity', kind: 'num', min: 0.05, max: 0.6, fallback: 0.25 },
@@ -40,7 +40,7 @@ export const LIVE_FIELDS = [
   // ---- 圆形小地图雷达（大小/透明度/半径都是实时变化的主力）----
   { sel: '#set-mini', path: 'miniVisible', kind: 'bool' },
   { sel: '#set-mini-opacity', path: 'miniOpacity', kind: 'num', min: 0.2, max: 1, fallback: 0.9 },
-  { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
+  { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 160, max: 900, fallback: 300 },
   { sel: '#set-mini-radius', path: 'miniRadius', kind: 'num', min: 20, max: 200, fallback: 55 },
   { sel: '#set-mini-rotate', path: 'miniRotate', kind: 'bool' },
   { sel: '#set-mini-auto-center', path: 'miniAutoCenter', kind: 'bool' },
@@ -48,6 +48,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-click-through', path: 'miniClickThrough', kind: 'bool' },
   { sel: '#set-mini-follow', path: 'miniFollowMainZoom', kind: 'bool' },
   { sel: '#set-mini-kill-header', path: 'miniKillHeader', kind: 'bool' },
+  { sel: '#set-mini-kill-fade', path: 'miniKillFadeSec', kind: 'int', min: 0, max: 60, fallback: 10 },
   { sel: '#set-mini-annos', path: 'miniAnnos', kind: 'str' },
   // ---- 自动截图 ----
   { sel: '#set-autoshot', path: 'autoShot.enabled', kind: 'bool' },

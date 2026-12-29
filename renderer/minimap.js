@@ -42,6 +42,12 @@ let syncSnap = null;
 // 小地图上方「本图杀人任务」标题条（v3.0）
 let lastKillSig = null;
 let currentKillTasks = [];
+// v3.2：标题条出现后 N 秒淡出（默认 10 秒，设置页可调；0 = 不淡出）
+let killFadeSec = 10;
+let killFadeTimer = null;
+let killHeaderFaded = false;
+let lastKillContentSig = '';
+let miniKillHeaderOn = true;
 
 // 地图 id -> 中文名（转移点文字要用：数据里 description 只写"前往"时靠它补目的地）
 let mapNames = null;
@@ -203,12 +209,39 @@ function shortKillText(text) {
   return s || String(text || '');
 }
 
+/** 让标题条恢复显示，并（重新）开始淡出倒计时（0 秒 = 不淡出） */
+function revealKillHeader() {
+  const header = document.getElementById('mini-header');
+  if (!header) return;
+  if (killHeaderFaded) {
+    killHeaderFaded = false;
+    header.classList.remove('faded');
+  }
+  if (killFadeTimer) { clearTimeout(killFadeTimer); killFadeTimer = null; }
+  const sec = Math.max(0, Math.min(60, Math.round(Number(killFadeSec) || 0)));
+  if (sec <= 0) return; // 0 = 一直显示，不淡出
+  killFadeTimer = setTimeout(() => {
+    killFadeTimer = null;
+    const h = document.getElementById('mini-header');
+    if (!h) return;
+    killHeaderFaded = true;
+    h.classList.add('faded');
+  }, sec * 1000);
+}
+
 function renderKillHeader(tasks) {
   const list = document.getElementById('mini-kill-list');
   const countEl = document.getElementById('mini-kill-count');
   if (!list) return;
   const rows = [];
   for (const t of tasks || []) for (const o of t.objectives || []) rows.push({ t, o });
+  // 内容（地图 + 任务 + 目标 + 数量）变了才重新亮起并重置淡出倒计时；状态推送本身不打断淡出
+  const contentSig = `${detail ? detail.id : ''}#${tasks ? tasks.length : 0}#` +
+    rows.map((r) => `${r.t.id}\u0000${r.o.text}\u0000${r.o.count}`).join('|');
+  if (contentSig !== lastKillContentSig) {
+    lastKillContentSig = contentSig;
+    if (miniKillHeaderOn) revealKillHeader();
+  }
   if (countEl) countEl.textContent = tasks && tasks.length ? `${tasks.length} 个任务` : '';
   list.textContent = '';
   if (!rows.length) {
@@ -337,7 +370,21 @@ async function applyState(s) {
   // 配置先落地（RADIUS_M 影响标准视野的缩放）
   if (s.config) {
     // 「小地图上方显示本图杀人任务」开关：关闭时把标题条收起来（窗口高度由主进程同步缩回）
-    document.body.classList.toggle('no-header', s.config.miniKillHeader === false);
+    const headerOn = s.config.miniKillHeader !== false;
+    if (headerOn && !miniKillHeaderOn) revealKillHeader(); // 重新打开：立刻亮起来
+    miniKillHeaderOn = headerOn;
+    document.body.classList.toggle('no-header', !headerOn);
+    // 淡出秒数（默认 10；0 = 不淡出）：设置页里拖动滑块即时生效
+    {
+      const rawFade = s.config.miniKillFadeSec;
+      const nextFade = Number.isFinite(Number(rawFade)) && String(rawFade ?? '').trim() !== ''
+        ? Math.max(0, Math.min(60, Math.round(Number(rawFade))))
+        : 10;
+      if (nextFade !== killFadeSec) {
+        killFadeSec = nextFade;
+        if (miniKillHeaderOn) revealKillHeader();
+      }
+    }
     view.setMarkerToggles(s.config.markerToggles);
     // 图例大类里"关掉文字"的：雷达上这一类只留图标（与主窗口共用同一份开关）
     view.setLabelToggles(s.config.labelToggles);
@@ -516,6 +563,8 @@ window.__mini = {
   viewport: () => view.getViewport(),
   player: () => view.player,
   killTasks: () => currentKillTasks,
+  // v3.2：标题条淡出状态（可视化自检 / 单测用）
+  killHeader: () => ({ faded: killHeaderFaded, fadeSec: killFadeSec, hasTimer: !!killFadeTimer, sig: lastKillContentSig }),
 };
 
 
@@ -754,3 +803,13 @@ unlockBtn.addEventListener('click', (e) => {
 });
 
 window.addEventListener('load', () => requestAnimationFrame(reportLockBarRect));
+
+// v3.2：标题条淡出后，鼠标移到标题条区域（哪怕看不见）会重新亮起并重新计时
+{
+  const killHeaderEl = document.getElementById('mini-header');
+  if (killHeaderEl) {
+    killHeaderEl.addEventListener('pointerenter', () => {
+      if (miniKillHeaderOn) revealKillHeader();
+    });
+  }
+}

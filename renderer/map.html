@@ -191,7 +191,7 @@
           <label class="row"><input type="checkbox" id="set-all-markers" /> 表层显示全部标记：不按楼层高度过滤标记</label>
           <label class="row"><input type="checkbox" id="set-auto-floor" /> 自动切换地图图层：根据玩家高度自动切换楼层</label>
           <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
-          <label class="row">标记大小 <input type="range" id="set-marker-scale" min="0.5" max="2" step="0.1" /></label>
+          <label class="row">标记大小 <input type="range" id="set-marker-scale" min="0.5" max="3" step="0.1" /></label>
           <label class="row">地名文字大小 <input type="range" id="set-label-scale" min="0.8" max="2.5" step="0.1" /></label>
           <div class="hint">地名文字嫌挡地图就调小。</div>
         </section>
@@ -222,7 +222,7 @@
           <h3>圆形小地图雷达</h3>
           <label class="row"><input type="checkbox" id="set-mini" /> 启用小地图雷达：开启独立圆形小地图窗口</label>
           <label class="row">整体透明度 <input type="range" id="set-mini-opacity" min="0.2" max="1" step="0.05" /></label>
-          <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
+          <label class="row">悬浮窗大小 <input type="range" id="set-mini-size" min="160" max="900" step="10" /></label>
           <label class="row">显示半径(米) <input type="range" id="set-mini-radius" min="20" max="200" step="5" /></label>
           <label class="row"><input type="checkbox" id="set-mini-rotate" /> 随角色朝向旋转（默认关：地图方向固定朝北）</label>
           <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中到玩家（默认开）</label>
@@ -230,6 +230,7 @@
           <label class="row"><input type="checkbox" id="set-mini-click-through" /> 点击穿透：雷达看得到但点不着（鼠标直接作用到游戏）</label>
           <label class="row"><input type="checkbox" id="set-mini-follow" /> 缩放跟随互动地图（默认关：按自己的显示半径）</label>
           <label class="row"><input type="checkbox" id="set-mini-kill-header" /> 小地图上方显示「本图杀人任务」（日志同步进行中 / 已勾选的击杀任务）</label>
+          <label class="row">本图杀人任务显示 <input type="range" id="set-mini-kill-fade" min="0" max="60" step="1" /> 秒后淡出（0 = 不淡出）</label>
           <label class="row">雷达上显示标注
             <select id="set-mini-annos">
               <option value="off">不显示</option>

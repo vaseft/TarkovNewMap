@@ -1,7 +1,7 @@
 {
   "name": "tarkov-offline-map",
   "productName": "塔科夫地图",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "description": "塔科夫地图 v3（1.4.0.0） - 日志自动识别地图 + 日志任务同步（接取自动标图 / 完成即移除 / 小地图上方本图杀人任务） + 截图定位 + 悬浮小地图，默认完全本地运行；任务数据合并自逃离塔科夫中文Wiki",
   "main": "main.js",
   "private": true,

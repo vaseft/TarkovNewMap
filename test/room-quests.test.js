@@ -201,7 +201,8 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mv.includes('`quest:peer:${pid}`'), '图例项 id 要按人分开');
   assert.ok(mv.includes('勾选的任务`'), '图例文字要是「XX勾选的任务」');
   assert.ok(mv.includes('ownersText'), '悬停要能看到是谁勾的');
-  assert.ok(/titleNode\(`\$\{item\.label \|\| '任务'\}\$\{ownerTip\}/.test(mv), '任务标记的 tooltip 要带上勾选人');
+  // v3.2：地图上不显示任务名字 -> tooltip 只写"任务标记/任务物品刷新点"，但仍要带上勾选人
+  assert.ok(/titleNode\(`任务(?:标记|物品刷新点)\$\{ownerTip\}/.test(mv), '任务标记的 tooltip 要带上勾选人（且不显示任务名）');
 
   const mj = read('renderer/map.js');
   assert.ok(mj.includes('ownersOf'), '主窗口要按任务合并勾选人');
